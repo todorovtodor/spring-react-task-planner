@@ -1,0 +1,53 @@
+@startuml
+' skinparams if you like
+skinparam usecase {
+  BackgroundColor<<Unauth>> PaleGoldenrod
+  BackgroundColor<<Auth>> HoneyDew
+  BackgroundColor<<Admin>> LightCoral
+}
+
+' Actors
+actor "Unauthenticated User" as Unauth <<Unauth>>
+actor "Authenticated User"   as Auth   <<Auth>>
+actor Administrator           as Admin  <<Admin>>
+
+' Use cases for Registration & Login
+rectangle "Registration & Login" {
+  Unauth --> (Register)
+  Unauth --> (Login)
+  (Register) .> (Send Welcome Email): includes
+  (Login)    --> Auth : success
+}
+
+' Task Management
+rectangle "Task Management" {
+  Auth --> (View Task List)
+  Auth --> (Add Task)
+  Auth --> (Edit Task)
+  Auth --> (Delete Task)
+  Auth --> (Mark Task Complete)
+}
+
+' Email Notifications (background)
+rectangle "Email Notifications" {
+  (Send Reminder Emails) <-- Auth: schedule
+  note right of (Send Reminder Emails)
+    Runs as a background
+    batch process
+  end note
+}
+
+' Profile Management
+rectangle "Profile Management" {
+  Auth --> (Change Settings)
+  Auth --> (Switch Theme)
+}
+
+' Administrator Panel
+rectangle "Admin Control Panel" {
+  Admin --> (View All Users)
+  Admin --> (Block/Delete User)
+  Admin --> (View System Logs)
+}
+
+@enduml

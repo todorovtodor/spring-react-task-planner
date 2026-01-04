@@ -1,0 +1,212 @@
+package com.example.todoapp.service;
+
+import com.example.todoapp.model.Task;
+import com.example.todoapp.model.User;
+import com.example.todoapp.repository.UserRepository;
+import com.example.todoapp.repository.TaskRepository;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.*;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
+
+@Service
+public class GoogleCalendarService {
+    private static final Logger logger = LoggerFactory.getLogger(GoogleCalendarService.class);
+
+    private final RestTemplate restTemplate = new RestTemplate();
+    private final UserRepository userRepository;
+    private final OAuth2AuthorizedClientService authorizedClientService;
+    private final ClientRegistrationRepository clientRegistrationRepository;
+    private final TaskRepository taskRepository;
+
+    @Value("${spring.security.oauth2.client.registration.google.client-id}")
+    private String clientId;
+    @Value("${spring.security.oauth2.client.registration.google.client-secret}")
+    private String clientSecret;
+
+    public GoogleCalendarService(UserRepository userRepository, OAuth2AuthorizedClientService authorizedClientService, ClientRegistrationRepository clientRegistrationRepository, TaskRepository taskRepository) {
+        this.userRepository = userRepository;
+        this.authorizedClientService = authorizedClientService;
+        this.clientRegistrationRepository = clientRegistrationRepository;
+        this.taskRepository = taskRepository;
+    }
+
+    public void createEventForTask(User user, Task task) {
+        if (task.getDueDate() == null) return;
+        // Load the authorized client using the principal name (we set app_username as principal)
+        OAuth2AuthorizedClient client = loadAuthorizedClientForUser(user);
+        if (client == null) return;
+
+        OAuth2AccessToken accessToken = client.getAccessToken();
+        OAuth2RefreshToken refreshToken = client.getRefreshToken();
+
+        try {
+            postEventWithToken(user, task, accessToken.getTokenValue());
+        } catch (HttpClientErrorException.Unauthorized e) {
+            logger.info("Access token expired, attempting refresh for user {}", user.getUsername());
+            if (refreshToken != null) {
+                boolean refreshed = refreshAccessTokenWithRefreshToken(user, refreshToken.getTokenValue());
+                if (refreshed) {
+                    // reload client access token from user (we persist new token there)
+                    postEventWithToken(user, task, user.getProviderAccessToken());
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to create Google Calendar event", e);
+        }
+    }
+
+    private void postEventWithToken(User user, Task task, String token) {
+        String url = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("summary", task.getTitle());
+
+        LocalDate start = task.getDueDate();
+        // All-day event: end is next day
+        body.put("start", Map.of("date", start.format(DateTimeFormatter.ISO_DATE)));
+        body.put("end", Map.of("date", start.plusDays(1).format(DateTimeFormatter.ISO_DATE)));
+
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+        ResponseEntity<Map> resp = restTemplate.postForEntity(url, request, Map.class);
+        if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
+            Object id = resp.getBody().get("id");
+            if (id != null) {
+                String eventId = id.toString();
+                task.setCalendarEventId(eventId);
+                try {
+                    taskRepository.save(task);
+                } catch (Exception ex) {
+                    logger.warn("Failed to save task with calendarEventId", ex);
+                }
+                logger.info("Google Calendar event created, id={}", eventId);
+                return;
+            }
+        }
+        logger.info("Google Calendar event created, status={}", resp.getStatusCode());
+    }
+
+    public void deleteEventForTask(User user, Task task) {
+        if (task.getCalendarEventId() == null) return;
+        OAuth2AuthorizedClient client = loadAuthorizedClientForUser(user);
+        if (client == null) {
+            throw new IllegalStateException("No authorized Google client for user: " + user.getUsername());
+        }
+        String token = client.getAccessToken().getTokenValue();
+        try {
+            deleteEventWithToken(user, task, token);
+        } catch (HttpClientErrorException.Unauthorized e) {
+            OAuth2RefreshToken refreshToken = client.getRefreshToken();
+            if (refreshToken != null) {
+                boolean refreshed = refreshAccessTokenWithRefreshToken(user, refreshToken.getTokenValue());
+                if (refreshed) {
+                    deleteEventWithToken(user, task, user.getProviderAccessToken());
+                    return;
+                }
+            }
+            throw new IllegalStateException("Unable to refresh access token for user: " + user.getUsername(), e);
+        } catch (HttpClientErrorException.NotFound e) {
+            // event already gone; treat as success
+            logger.info("Google Calendar event not found or already deleted: {}", task.getCalendarEventId());
+            return;
+        } catch (HttpClientErrorException.Forbidden e) {
+            // Forbidden likely indicates configuration issue; escalate to trigger transaction rollback
+            logger.warn("Forbidden deleting Google Calendar event: {} - {}", task.getCalendarEventId(), e.getMessage());
+            throw e;
+        } catch (Exception e) {
+            logger.error("Failed to delete Google Calendar event", e);
+            throw new RuntimeException(e);
+        }
+    }
+
+    private OAuth2AuthorizedClient loadAuthorizedClientForUser(User user) {
+        String registrationId = "google";
+        // Try the current username first
+        OAuth2AuthorizedClient client = authorizedClientService.loadAuthorizedClient(registrationId, user.getUsername());
+        if (client != null) return client;
+
+        // Try providerId (numeric id from Google)
+        if (user.getProviderId() != null) {
+            client = authorizedClientService.loadAuthorizedClient(registrationId, user.getProviderId());
+            if (client != null) return client;
+        }
+
+        // Try email
+        if (user.getEmail() != null) {
+            client = authorizedClientService.loadAuthorizedClient(registrationId, user.getEmail());
+            if (client != null) return client;
+        }
+
+        // Legacy: try username with _google suffix
+        try {
+            String legacy = user.getUsername() + "_google";
+            client = authorizedClientService.loadAuthorizedClient(registrationId, legacy);
+            if (client != null) return client;
+        } catch (Exception ignored) {}
+
+        return null;
+    }
+
+    private void deleteEventWithToken(User user, Task task, String token) {
+        String eventId = task.getCalendarEventId();
+        if (eventId == null) return;
+        String url = "https://www.googleapis.com/calendar/v3/calendars/primary/events/" + eventId;
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<Void> request = new HttpEntity<>(headers);
+        restTemplate.exchange(url, HttpMethod.DELETE, request, Void.class);
+        logger.info("Deleted Google Calendar event id={}", eventId);
+    }
+
+    private boolean refreshAccessTokenWithRefreshToken(User user, String refreshTokenValue) {
+        String url = "https://oauth2.googleapis.com/token";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+
+        // use client registration if available
+        ClientRegistration reg = clientRegistrationRepository.findByRegistrationId("google");
+        String cid = reg != null ? reg.getClientId() : clientId;
+        String csecret = reg != null ? reg.getClientSecret() : clientSecret;
+
+        String body = "grant_type=refresh_token"
+                + "&client_id=" + cid
+                + "&client_secret=" + csecret
+                + "&refresh_token=" + refreshTokenValue;
+
+        HttpEntity<String> request = new HttpEntity<>(body, headers);
+        try {
+            ResponseEntity<Map> resp = restTemplate.postForEntity(url, request, Map.class);
+            if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
+                Map<String, Object> m = resp.getBody();
+                String accessToken = (String) m.get("access_token");
+                Integer expiresIn = (Integer) m.get("expires_in");
+                user.setProviderAccessToken(accessToken);
+                if (expiresIn != null) {
+                    user.setProviderTokenExpiry(java.time.Instant.now().plusSeconds(expiresIn));
+                }
+                userRepository.save(user);
+                return true;
+            }
+        } catch (Exception ex) {
+            logger.error("Failed to refresh access token", ex);
+        }
+        return false;
+    }
+}

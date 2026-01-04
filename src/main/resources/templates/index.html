@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>To-Do App</title>
+    <link rel="stylesheet" th:href="@{/css/bootstrap.min.css}" />
+</head>
+<body>
+
+<div th:insert="fragments/header :: header"></div>
+
+<div class="container mt-5"
+     style="display: block; /* override flex */">
+
+    <h2 class="mb-4">Your Tasks</h2>
+
+    <form th:action="@{/tasks/add}"
+          th:object="${newTask}"
+          method="post"
+          class="row g-2 mb-5">
+        <input type="hidden"
+               th:name="${_csrf.parameterName}"
+               th:value="${_csrf.token}" />
+
+        <div class="col-md-5">
+            <input type="text"
+                   th:field="*{title}"
+                   class="form-control"
+                   placeholder="Enter task title"
+                   required />
+        </div>
+
+        <div class="col-md-3">
+            <input type="date"
+                   th:field="*{dueDate}"
+                   class="form-control" />
+        </div>
+
+        <div class="col-md-2">
+            <select th:field="*{priority}"
+                    class="form-select">
+                <option th:each="p : ${T(com.example.todoapp.model.Priority).values()}"
+                        th:value="${p}"
+                        th:text="${p}">
+                    MEDIUM
+                </option>
+            </select>
+        </div>
+
+        <div class="col-md-2">
+            <button type="submit"
+                    class="btn btn-primary w-100">
+                Add Task
+            </button>
+        </div>
+    </form>
+
+    <table class="table table-hover">
+        <thead class="table-light">
+        <tr>
+            <th scope="col">Done?</th>
+            <th scope="col">Title</th>
+            <th scope="col">Due Date</th>
+            <th scope="col">Priority</th>
+            <th scope="col">Actions</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="t : ${tasks}">
+            <td>
+                <form th:action="@{/tasks/toggle/{id}(id=${t.id})}"
+                      method="post">
+                    <input type="hidden"
+                           th:name="${_csrf.parameterName}"
+                           th:value="${_csrf.token}" />
+                    <input type="checkbox"
+                           th:checked="${t.completed}"
+                           onchange="this.form.submit()" />
+                </form>
+            </td>
+            <td th:text="${t.title}">Sample Task</td>
+            <td th:text="${t.dueDate}">2025-06-19</td>
+            <td th:text="${t.priority}">MEDIUM</td>
+            <td>
+                <a th:href="@{/tasks/edit/{id}(id=${t.id})}"
+                   class="btn btn-sm btn-outline-secondary me-2">
+                    Edit
+                </a>
+                <a th:href="@{/tasks/delete/{id}(id=${t.id})}"
+                   class="btn btn-sm btn-outline-danger"
+                   onclick="return confirm('Really delete?');">
+                    Delete
+                </a>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+
+</div>
+
+<script th:src="@{/js/bootstrap.bundle.min.js}"></script>
+</body>
+</html>

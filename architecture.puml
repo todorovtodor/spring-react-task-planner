@@ -1,0 +1,40 @@
+@startuml
+skinparam componentStyle rectangle
+
+package "Presentation (View)" {
+  [Thymeleaf Templates]
+}
+
+package "Controller" {
+  [AuthController]
+  [TaskController]
+  [ReminderController]
+}
+
+package "Service" {
+  [UserService]
+  [TaskService]
+  [ReminderService]
+}
+
+package "Repository" {
+  [UserRepository]
+  [TaskRepository]
+}
+
+database "PostgreSQL" as DB
+
+[Thymeleaf Templates] --> [AuthController]
+[Thymeleaf Templates] --> [TaskController]
+
+[AuthController] --> [UserService]
+[TaskController] --> [TaskService]
+[ReminderController] --> [ReminderService]
+
+[UserService] --> [UserRepository]
+[TaskService] --> [TaskRepository]
+[ReminderService] --> [TaskRepository]
+
+[UserRepository] --> DB
+[TaskRepository] --> DB
+@enduml
