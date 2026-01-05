@@ -14,7 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -52,8 +52,9 @@ class ReminderServiceTest {
 
     @Test
     void sendDueDateReminders_NoTasks_NoMailSent() {
-        LocalDate tomorrow = LocalDate.now().plusDays(1);
-        when(taskRepo.findByDueDate(tomorrow)).thenReturn(Collections.emptyList());
+        LocalDateTime tomorrowStart = LocalDateTime.now().plusDays(1).withHour(0).withMinute(0).withSecond(0);
+        LocalDateTime tomorrowEnd = tomorrowStart.plusDays(1);
+        when(taskRepo.findByStartTimeBetween(tomorrowStart, tomorrowEnd)).thenReturn(Collections.emptyList());
 
         reminderService.reminderTransactional();
 
@@ -62,8 +63,9 @@ class ReminderServiceTest {
 
     @Test
     void sendDueDateReminders_TasksExist_MailsSent() {
-        LocalDate tomorrow = LocalDate.now().plusDays(1);
-        when(taskRepo.findByDueDate(tomorrow)).thenReturn(List.of(task));
+        LocalDateTime tomorrowStart = LocalDateTime.now().plusDays(1).withHour(0).withMinute(0).withSecond(0);
+        LocalDateTime tomorrowEnd = tomorrowStart.plusDays(1);
+        when(taskRepo.findByStartTimeBetween(tomorrowStart, tomorrowEnd)).thenReturn(List.of(task));
 
         reminderService.reminderTransactional();
 
@@ -71,7 +73,7 @@ class ReminderServiceTest {
         SimpleMailMessage sent = messageCaptor.getValue();
         assertThat(sent.getTo()).containsExactly("test@example.com");
         assertThat(sent.getSubject()).contains("Reminder: \"Test Task\" is due tomorrow");
-        assertThat(sent.getText()).contains("Your task \"Test Task\" is due on " + tomorrow + ".");
+        assertThat(sent.getText()).contains("Your task \"Test Task\" is due on " + tomorrowStart.toLocalDate() + ".");
         assertThat(sent.getText()).contains("— To-Do App");
     }
 }

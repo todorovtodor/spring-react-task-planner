@@ -13,7 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -40,34 +40,40 @@ class TaskServiceTest {
 
     @BeforeEach
     void setUp() {
+        LocalDateTime now = LocalDateTime.now();
+        
         task1 = new Task();
         task1.setId(1L);
         task1.setTitle("First");
         task1.setCompleted(false);
-        task1.setDueDate(LocalDate.now());
+        task1.setStartTime(now);
+        task1.setEndTime(now.plusHours(1));
 
         task2 = new Task();
         task2.setId(2L);
         task2.setTitle("Second");
         task2.setCompleted(true);
-        task2.setDueDate(LocalDate.now().plusDays(1));
+        task2.setStartTime(now.plusDays(1));
+        task2.setEndTime(now.plusDays(1).plusHours(1));
 
         dto1 = new TaskDto();
         dto1.setId(1L);
         dto1.setTitle("First");
         dto1.setCompleted(false);
-        dto1.setDueDate(task1.getDueDate());
+        dto1.setStartTime(task1.getStartTime());
+        dto1.setEndTime(task1.getEndTime());
 
         dto2 = new TaskDto();
         dto2.setId(2L);
         dto2.setTitle("Second");
         dto2.setCompleted(true);
-        dto2.setDueDate(task2.getDueDate());
+        dto2.setStartTime(task2.getStartTime());
+        dto2.setEndTime(task2.getEndTime());
     }
 
     @Test
     void findAllReturnsMappedDtosInOrder() {
-        Sort sort = Sort.by("dueDate").ascending();
+        Sort sort = Sort.by("startTime").ascending();
         when(repo.findAll(sort)).thenReturn(Arrays.asList(task1, task2));
         when(mapper.toDto(task1)).thenReturn(dto1);
         when(mapper.toDto(task2)).thenReturn(dto2);
@@ -117,10 +123,12 @@ class TaskServiceTest {
 
     @Test
     void updateExisting() {
+        LocalDateTime newTime = LocalDateTime.now().plusDays(2);
         TaskDto updated = new TaskDto();
         updated.setTitle("Updated");
         updated.setCompleted(true);
-        updated.setDueDate(LocalDate.now().plusDays(2));
+        updated.setStartTime(newTime);
+        updated.setEndTime(newTime.plusHours(1));
 
         when(repo.findById(1L)).thenReturn(Optional.of(task1));
         when(repo.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -134,7 +142,8 @@ class TaskServiceTest {
         Task saved = captor.getValue();
         assertThat(saved.getTitle()).isEqualTo("Updated");
         assertThat(saved.isCompleted()).isTrue();
-        assertThat(saved.getDueDate()).isEqualTo(updated.getDueDate());
+        assertThat(saved.getStartTime()).isEqualTo(updated.getStartTime());
+        assertThat(saved.getEndTime()).isEqualTo(updated.getEndTime());
     }
 
     @Test

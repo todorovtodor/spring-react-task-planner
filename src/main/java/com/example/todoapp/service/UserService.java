@@ -9,6 +9,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -19,10 +20,10 @@ public class UserService {
 
     public UserService(UserRepository userRepo,
                        PasswordEncoder passwordEncoder,
-                       JavaMailSender mailSender) {
+                       Optional<JavaMailSender> mailSender) {
         this.userRepo = userRepo;
         this.passwordEncoder = passwordEncoder;
-        this.mailSender = mailSender;
+        this.mailSender = mailSender.orElse(null);
     }
 
     /**
@@ -50,7 +51,14 @@ public class UserService {
                         "Thank you for registering in our application.\n" +
                         "Start adding tasks and I'll help you remember every one!"
         );
-        mailSender.send(msg);
+        if (mailSender != null) {
+            try {
+                mailSender.send(msg);
+            } catch (Exception e) {
+                // Log but don't fail if email sending fails
+                System.err.println("Failed to send welcome email: " + e.getMessage());
+            }
+        }
 
         return saved;
     }
@@ -76,5 +84,41 @@ public class UserService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + userId));
         u.setTheme(theme);
         return userRepo.save(u);
+    }
+
+    /**
+     * Finds a user by username.
+     */
+    public Optional<User> findByUsername(String username) {
+        return userRepo.findByUsername(username);
+    }
+
+    /**
+     * Finds a user by email.
+     */
+    public Optional<User> findByEmail(String email) {
+        return userRepo.findByEmail(email);
+    }
+
+    /**
+     * Verifies if the provided password matches the user's password.
+     */
+    public boolean verifyPassword(User user, String rawPassword) {
+        return passwordEncoder.matches(rawPassword, user.getPassword());
+    }
+
+    /**
+     * Updates a user's password.
+     */
+    public void updatePassword(User user, String newRawPassword) {
+        user.setPassword(passwordEncoder.encode(newRawPassword));
+        userRepo.save(user);
+    }
+
+    /**
+     * Saves a user.
+     */
+    public void save(User user) {
+        userRepo.save(user);
     }
 }

@@ -1,6 +1,7 @@
 package com.example.todoapp.model;
 
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 import java.util.Set;
 
 @Entity
@@ -36,14 +37,17 @@ public class User {
     @Column(nullable = true)
     private String providerId;
 
-    @Column(nullable = true)
+    @Column(nullable = true, length = 2000)
     private String providerAccessToken;
 
-    @Column(nullable = true)
+    @Column(nullable = true, length = 2000)
     private String providerRefreshToken;
 
     @Column(nullable = true)
     private java.time.Instant providerTokenExpiry;
+
+    @Column(nullable = true, updatable = false)
+    private LocalDateTime createdDate;
 
     // getters & setters
 
@@ -79,4 +83,7 @@ public class User {
 
     public java.time.Instant getProviderTokenExpiry() { return providerTokenExpiry; }
     public void setProviderTokenExpiry(java.time.Instant providerTokenExpiry) { this.providerTokenExpiry = providerTokenExpiry; }
+
+    public LocalDateTime getCreatedDate() { return createdDate; }
+    public void setCreatedDate(LocalDateTime createdDate) { this.createdDate = createdDate; }
 }

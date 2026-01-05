@@ -4,6 +4,7 @@ import com.example.todoapp.model.Task;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
 import com.example.todoapp.repository.UserRepository;
+import com.example.todoapp.service.GoogleCalendarService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Sort;
@@ -22,36 +23,46 @@ public class TaskAPIController {
 
     private final TaskRepository taskRepo;
     private final UserRepository userRepo;
+    private final GoogleCalendarService googleCalendarService;
 
 
-    public TaskAPIController(TaskRepository taskRepo, UserRepository userRepo) {
+    public TaskAPIController(TaskRepository taskRepo, UserRepository userRepo, GoogleCalendarService googleCalendarService) {
         this.taskRepo = taskRepo;
         this.userRepo = userRepo;
-    }
-
-    // Малък помощен метод за извличане на User entity от базата
-    private User currentUser(UserDetails ud) {
-        return userRepo.findByUsername(ud.getUsername())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Потребителят не е намерен: " + ud.getUsername()));
+        this.googleCalendarService = googleCalendarService;
     }
 
     @Operation(summary = "Извличане на всички задачи на текущия потребител")
     @GetMapping
-    public List<Task> getAll(@AuthenticationPrincipal UserDetails ud) {
-        User user = currentUser(ud);
-        return taskRepo.findAllByUser(user, Sort.by("dueDate").ascending());
+    public List<Task> getAll(@RequestParam("userId") Long userId) {
+        User user = userRepo.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Потребителят не е намерен: " + userId));
+        return taskRepo.findAllByUser(user, Sort.by("startTime").ascending());
     }
 
     @Operation(summary = "Създаване на нова задача")
     @PostMapping
     public ResponseEntity<Task> create(
             @Valid @RequestBody Task task,
-            @AuthenticationPrincipal UserDetails ud
+            @RequestParam("userId") Long userId
     ) {
-        User user = currentUser(ud);
+        User user = userRepo.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Потребителят не е намерен: " + userId));
         task.setUser(user);
+        // Default to UTC if no timezone provided
+        if (task.getTimeZone() == null || task.getTimeZone().isEmpty()) {
+            task.setTimeZone("UTC");
+        }
         Task saved = taskRepo.save(task);
+        
+        // Try to create Google Calendar event if user has OAuth2 token
+        try {
+            googleCalendarService.createEventForTask(user, saved);
+        } catch (Exception e) {
+            // Log but don't fail if calendar event creation fails
+            System.err.println("Failed to create Google Calendar event: " + e.getMessage());
+        }
+        
         return ResponseEntity
                 .created(URI.create("/api/tasks/" + saved.getId()))
                 .body(saved);
@@ -62,15 +73,17 @@ public class TaskAPIController {
     public ResponseEntity<Task> update(
             @PathVariable Long id,
             @Valid @RequestBody Task updated,
-            @AuthenticationPrincipal UserDetails ud
+            @RequestParam("userId") Long userId
     ) {
-        User user = currentUser(ud);
+        User user = userRepo.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Потребителят не е намерен: " + userId));
         Task existing = taskRepo.findById(id)
                 .filter(t -> t.getUser().getId().equals(user.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Няма задача с ID: " + id));
 
         existing.setTitle(updated.getTitle());
-        existing.setDueDate(updated.getDueDate());
+        existing.setStartTime(updated.getStartTime());
+        existing.setEndTime(updated.getEndTime());
         existing.setPriority(updated.getPriority());
         existing.setCompleted(updated.isCompleted());
         Task saved = taskRepo.save(existing);
@@ -82,26 +95,23 @@ public class TaskAPIController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(
             @PathVariable Long id,
-            @AuthenticationPrincipal UserDetails ud
+            @RequestParam("userId") Long userId
     ) {
-        User user = currentUser(ud);
+        User user = userRepo.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Потребителят не е намерен: " + userId));
         Task existing = taskRepo.findById(id)
                 .filter(t -> t.getUser().getId().equals(user.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Няма задача с ID: " + id));
 
+        // Try to delete Google Calendar event if it exists
+        try {
+            googleCalendarService.deleteEventForTask(user, existing);
+        } catch (Exception e) {
+            // Log but don't fail if calendar event deletion fails
+            System.err.println("Failed to delete Google Calendar event: " + e.getMessage());
+        }
+        
         taskRepo.delete(existing);
         return ResponseEntity.noContent().build();
-    }
-
-    @Operation(summary = "Филтриране по краен срок за напомняне")
-    @GetMapping("/due/{date}")
-    public List<Task> getByDueDate(
-            @PathVariable LocalDate date,
-            @AuthenticationPrincipal UserDetails ud
-    ) {
-        User user = currentUser(ud);
-        return taskRepo.findByDueDate(date).stream()
-                .filter(t -> t.getUser().getId().equals(user.getId()))
-                .toList();
     }
 }

@@ -44,7 +44,8 @@ public class TaskService {
                 .orElseThrow(() -> new IllegalArgumentException("Task not found: " + id));
         existing.setTitle(dto.getTitle());
         existing.setCompleted(dto.isCompleted());
-        existing.setDueDate(dto.getDueDate());
+        existing.setStartTime(dto.getStartTime());
+        existing.setEndTime(dto.getEndTime());
         existing.setPriority(dto.getPriority());
         Task saved = repo.save(existing);
         return mapper.toDto(saved);

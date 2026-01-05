@@ -1,8 +1,7 @@
 package com.example.todoapp.dto;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import com.example.todoapp.model.Priority;
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotBlank;
 
 public class TaskDto {
@@ -13,8 +12,9 @@ public class TaskDto {
 
     private boolean completed;
 
-    @FutureOrPresent(message = "Крайният срок трябва да е днес или в бъдеще")
-    private LocalDate dueDate;
+    private LocalDateTime startTime;
+    private LocalDateTime endTime;
+    private String timeZone;
 
     private Priority priority;
 
@@ -24,8 +24,12 @@ public class TaskDto {
     public void setTitle(String title) { this.title = title; }
     public boolean isCompleted() { return completed; }
     public void setCompleted(boolean completed) { this.completed = completed; }
-    public LocalDate getDueDate() { return dueDate; }
-    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public LocalDateTime getStartTime() { return startTime; }
+    public void setStartTime(LocalDateTime startTime) { this.startTime = startTime; }
+    public LocalDateTime getEndTime() { return endTime; }
+    public void setEndTime(LocalDateTime endTime) { this.endTime = endTime; }
+    public String getTimeZone() { return timeZone; }
+    public void setTimeZone(String timeZone) { this.timeZone = timeZone; }
     public Priority getPriority() { return priority; }
     public void setPriority(Priority priority) { this.priority = priority; }
 }
