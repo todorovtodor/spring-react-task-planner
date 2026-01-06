@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 public class HomeController {
     @GetMapping("/")
     public String home() {
-        // redirect root “/” into our task‐list
+
         return "redirect:/tasks";
     }
 }

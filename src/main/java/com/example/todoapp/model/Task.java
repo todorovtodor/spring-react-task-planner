@@ -13,7 +13,7 @@ public class Task {
     private boolean completed;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
-    private String timeZone; // User's timezone for calendar events
+    private String timeZone;
 
     @Enumerated(EnumType.STRING)
     private Priority priority = Priority.MEDIUM;
@@ -22,12 +22,10 @@ public class Task {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    // Google Calendar event id (if created)
     private String calendarEventId;
 
     public Task() {}
 
-    // Getters & Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getTitle() { return title; }

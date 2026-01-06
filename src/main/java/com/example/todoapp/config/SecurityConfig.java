@@ -82,7 +82,6 @@ public class SecurityConfig {
                         logger.info("Authentication principal: {}", authentication.getName());
                         logger.info("Authentication details: {}", authentication.getPrincipal());
                         
-                        // Get the OAuth2User from authentication
                         org.springframework.security.oauth2.core.user.OAuth2User principal = null;
                         if (authentication.getPrincipal() instanceof org.springframework.security.oauth2.core.user.OAuth2User) {
                             principal = (org.springframework.security.oauth2.core.user.OAuth2User) authentication.getPrincipal();
@@ -97,7 +96,6 @@ public class SecurityConfig {
                             logger.info("Using authentication name: {}", username);
                         }
                         
-                        // Look up user by username
                         User user = userRepository.findByUsername(username).orElse(null);
                         
                         if (user == null) {
@@ -111,7 +109,6 @@ public class SecurityConfig {
                             ("{\"id\":" + user.getId() + ",\"username\":\"" + user.getUsername() + "\",\"email\":\"" + user.getEmail() + "\"}").getBytes()
                         );
                         
-                        // Try to get the referer origin from request, fallback to localhost:5173
                         String origin = request.getHeader("Referer");
                         String redirectUrl = "http://localhost:5173/?u=" + userJson;
                         if (origin != null && origin.contains("localhost")) {
@@ -165,7 +162,6 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        // Allow localhost on any port for development
         configuration.setAllowedOriginPatterns(java.util.List.of("http://localhost:*"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"));
         configuration.setAllowedHeaders(Arrays.asList("*"));

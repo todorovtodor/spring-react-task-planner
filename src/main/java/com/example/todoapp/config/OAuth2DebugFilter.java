@@ -21,7 +21,6 @@ public class OAuth2DebugFilter implements Filter {
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         if (request instanceof HttpServletRequest req) {
             String uri = req.getRequestURI();
-            // Log any login/oauth2 related requests to capture the callback even if path differs
             if (uri != null && (uri.contains("/login") || uri.contains("/oauth2"))) {
                 logger.info("== OAuth2/Login Related Request == URI={} Method={} Query={}", uri, req.getMethod(), req.getQueryString());
                 req.getParameterMap().forEach((k, v) -> logger.info("param {}={}", k, Arrays.toString(v)));

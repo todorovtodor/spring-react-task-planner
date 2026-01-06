@@ -101,13 +101,14 @@ export default function Profile() {
               <h2>{user.username}</h2>
               <p><strong>Email:</strong> {user.email}</p>
               {user.authProvider && <p><strong>Auth Provider:</strong> {user.authProvider}</p>}
-              <p><strong>Created:</strong> {new Date(user.createdDate).toLocaleDateString()}</p>
             </div>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button className="btn btn-primary" onClick={() => setEditing(true)}>Edit Profile</button>
-              <button className="btn btn-secondary" onClick={() => setChangingPassword(!changingPassword)}>
-                {changingPassword ? 'Cancel' : 'Change Password'}
-              </button>
+              {!user.authProvider && (
+                <button className="btn btn-secondary" onClick={() => setChangingPassword(!changingPassword)}>
+                  {changingPassword ? 'Cancel' : 'Change Password'}
+                </button>
+              )}
             </div>
           </>
         ) : (

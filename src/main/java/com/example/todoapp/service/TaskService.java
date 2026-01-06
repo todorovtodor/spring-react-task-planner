@@ -51,6 +51,29 @@ public class TaskService {
         return mapper.toDto(saved);
     }
 
+    @Transactional
+    public TaskDto updateTaskAndCalendar(Long id, TaskDto dto, com.example.todoapp.model.User user, com.example.todoapp.service.GoogleCalendarService calendarService) {
+        Task existing = repo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Task not found: " + id));
+        
+        if (!existing.getUser().getId().equals(user.getId())) {
+            throw new IllegalArgumentException("Task not found: " + id);
+        }
+        
+        existing.setTitle(dto.getTitle());
+        existing.setCompleted(dto.isCompleted());
+        existing.setStartTime(dto.getStartTime());
+        existing.setEndTime(dto.getEndTime());
+        existing.setPriority(dto.getPriority());
+        Task saved = repo.save(existing);
+        
+        if (saved.getCalendarEventId() != null && saved.getStartTime() != null) {
+            calendarService.updateEventForTask(user, saved);
+        }
+        
+        return mapper.toDto(saved);
+    }
+
     public void delete(Long id) {
         repo.deleteById(id);
     }
@@ -64,10 +87,8 @@ public class TaskService {
             throw new IllegalArgumentException("No task with ID: " + id);
         }
 
-        // Delete remote calendar event first; if this throws, transaction will roll back
         calendarService.deleteEventForTask(user, t);
 
-        // Then delete the task locally within the same transaction
         repo.delete(t);
     }
 }

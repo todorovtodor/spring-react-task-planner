@@ -41,7 +41,6 @@ public class CustomOidcUserService extends OidcUserService {
         try {
             String registrationId = userRequest.getClientRegistration().getRegistrationId();
             User user = oAuth2UserService.processOAuth2User(registrationId, oidcUser);
-            // Persist access token (refresh token not available on OAuth2UserRequest)
             var accessToken = userRequest.getAccessToken();
             if (accessToken != null) {
                 user.setProviderAccessToken(accessToken.getTokenValue());
@@ -50,20 +49,16 @@ public class CustomOidcUserService extends OidcUserService {
             }
             logger.info("OIDC user processed, app username={}", user.getUsername());
 
-            // Convert roles
             Collection<GrantedAuthority> authorities = new HashSet<>();
             for (Role role : user.getRoles()) {
                 authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
             }
 
-            // Merge claims and ensure app_username is present so the principal name resolves to our app username
             Map<String, Object> claims = new HashMap<>(oidcUser.getClaims());
             claims.put("app_username", user.getUsername());
 
-            // Always provide an OidcUserInfo built from the merged claims so DefaultOidcUser sees the attribute
             OidcUserInfo userInfo = new OidcUserInfo(claims);
 
-            // Build a DefaultOidcUser with name attribute 'app_username'
             OidcIdToken idToken = oidcUser.getIdToken();
             return new DefaultOidcUser(authorities, idToken, userInfo, "app_username");
         } catch (Exception e) {

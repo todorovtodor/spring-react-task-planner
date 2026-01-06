@@ -36,7 +36,6 @@ public class CustomAuthorizationRequestResolver implements OAuth2AuthorizationRe
     private OAuth2AuthorizationRequest customize(OAuth2AuthorizationRequest req) {
         if (req == null) return null;
         String reg = req.getAttributes().get("registration_id") != null ? req.getAttributes().get("registration_id").toString() : null;
-        // If google, request offline access and force consent to obtain refresh token
         if (reg != null && reg.equalsIgnoreCase("google")) {
             Map<String, Object> extras = new HashMap<>(req.getAdditionalParameters());
             extras.put("access_type", "offline");

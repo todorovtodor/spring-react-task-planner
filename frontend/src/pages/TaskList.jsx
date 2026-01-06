@@ -69,7 +69,20 @@ export default function TaskList({ user }) {
 
   async function handleToggleTask(id, completed) {
     try {
-      const res = await fetch(`/api/tasks/${id}?userId=${user.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...editForm, completed: !completed }) })
+      const task = tasks.find(t => t.id === id)
+      if (!task) return
+      
+      const res = await fetch(`/api/tasks/${id}?userId=${user.id}`, { 
+        method: 'PUT', 
+        headers: { 'Content-Type': 'application/json' }, 
+        body: JSON.stringify({ 
+          title: task.title,
+          startTime: task.startTime,
+          endTime: task.endTime,
+          priority: task.priority,
+          completed: !completed 
+        }) 
+      })
       if (!res.ok) throw new Error('Failed to toggle task')
       fetchTasks()
     } catch (err) {

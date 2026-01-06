@@ -22,9 +22,6 @@ public class OAuth2UserService {
         this.userRepository = userRepository;
     }
 
-    /**
-     * Processes OAuth2 user login. Creates a new user or updates existing one.
-     */
     public User processOAuth2User(String provider, OAuth2User oAuth2User) {
         logger.info("Processing OAuth2 user for provider: {}", provider);
         Map<String, Object> attributes = oAuth2User.getAttributes();
@@ -50,12 +47,10 @@ public class OAuth2UserService {
             throw new IllegalArgumentException("Email not available from " + provider);
         }
 
-        // Check if user already exists by email
         var existingUser = userRepository.findByEmail(email);
         if (existingUser.isPresent()) {
             logger.info("User already exists with email: {}", email);
             User user = existingUser.get();
-            // Update provider info if needed
             if (user.getProviderId() == null) {
                 user.setProviderId(providerId);
                 user.setAuthProvider(AuthProvider.valueOf(provider.toUpperCase()));
@@ -65,7 +60,6 @@ public class OAuth2UserService {
             return user;
         }
 
-        // Check if user exists by provider and providerId
         var userByProvider = userRepository.findByAuthProviderAndProviderId(
                 AuthProvider.valueOf(provider.toUpperCase()),
                 providerId
@@ -75,12 +69,10 @@ public class OAuth2UserService {
             return userByProvider.get();
         }
 
-        // Create new user
         logger.info("Creating new user with email: {}", email);
         User newUser = new User();
         newUser.setEmail(email);
 
-        // Generate unique username - omit provider suffix for google so usernames don't end with _google
         String rawLocal = email.split("@")[0];
         String baseUsername = rawLocal;
         if (!"google".equalsIgnoreCase(provider)) {
@@ -98,7 +90,6 @@ public class OAuth2UserService {
         newUser.setProviderId(providerId);
         newUser.setRoles(Set.of(Role.USER));
         newUser.setTheme(Theme.LIGHT);
-        // No password for OAuth2 users
         newUser.setPassword(null);
 
         User savedUser = userRepository.save(newUser);

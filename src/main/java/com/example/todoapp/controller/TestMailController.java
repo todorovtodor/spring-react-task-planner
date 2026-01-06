@@ -22,7 +22,7 @@ public class TestMailController {
             return "Email service is not configured";
         }
         SimpleMailMessage msg = new SimpleMailMessage();
-        msg.setTo("user@example.com");                   // тук можеш да ползваш своя Mailtrap-inbox адрес
+        msg.setTo("user@example.com");                   
         msg.setSubject("Тестов имейл от To-Do App");
         msg.setText("Ако виждаш това в Mailtrap, SMTP конфигурацията работи.");
         mailSender.send(msg);

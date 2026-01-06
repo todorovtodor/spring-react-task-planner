@@ -41,7 +41,6 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         
         String registrationId = userRequest.getClientRegistration().getRegistrationId();
         User user = oAuth2UserService.processOAuth2User(registrationId, oAuth2User);
-        // Persist access token (refresh token not available on OAuth2UserRequest)
         var accessToken = userRequest.getAccessToken();
         if (accessToken != null) {
             user.setProviderAccessToken(accessToken.getTokenValue());
@@ -50,18 +49,14 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         }
             logger.info("User processed successfully, id: {}, username: {}", user.getId(), user.getUsername());
 
-        // Convert user roles to authorities
         Collection<GrantedAuthority> authorities = new HashSet<>();
         for (Role role : user.getRoles()) {
             authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
         }
 
-        // Create a mutable copy of attributes and add the application username so
-        // the OAuth2 principal name (auth.getName()) resolves to our User.username
         var attrs = new java.util.HashMap<String, Object>(oAuth2User.getAttributes());
         attrs.put("app_username", user.getUsername());
 
-        // Use the injected app attribute as the principal name
         String principalAttr = "app_username";
         logger.info("Creating DefaultOAuth2User with principal attribute: {}", principalAttr);
         return new DefaultOAuth2User(authorities, attrs, principalAttr);

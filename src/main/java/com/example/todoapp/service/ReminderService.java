@@ -24,7 +24,6 @@ public class ReminderService {
         this.mailSender = mailSender.orElse(null);
     }
 
-
     @Scheduled(cron = "0 0 8 * * * ")
     @Transactional(readOnly = true)
     public void scheduleReminders() {
@@ -33,9 +32,9 @@ public class ReminderService {
 
     public void reminderTransactional() {
         if (mailSender == null) {
-            return; // Email service not configured
+            return; 
         }
-        // Find tasks starting tomorrow
+
         LocalDateTime tomorrowStart = LocalDateTime.now().plusDays(1).withHour(0).withMinute(0).withSecond(0);
         LocalDateTime tomorrowEnd = tomorrowStart.plusDays(1);
         List<Task> tasks = taskRepo.findByStartTimeBetween(tomorrowStart, tomorrowEnd);
@@ -51,7 +50,6 @@ public class ReminderService {
                 );
                 mailSender.send(msg);
             } catch (Exception e) {
-                // Log but don't fail if email sending fails
                 System.err.println("Failed to send reminder for task " + t.getId() + ": " + e.getMessage());
             }
         });
