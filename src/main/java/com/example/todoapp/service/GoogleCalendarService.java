@@ -105,6 +105,13 @@ public class GoogleCalendarService {
             ));
         }
 
+        body.put("reminders", Map.of(
+            "useDefault", false,
+            "overrides", java.util.List.of(
+                Map.of("method", "popup", "minutes", 30)
+            )
+        ));
+
         logger.info("Posting Google Calendar event: title={}, start={}, end={}", 
             task.getTitle(), task.getStartTime(), task.getEndTime());
         
@@ -269,6 +276,13 @@ public class GoogleCalendarService {
             ));
         }
         
+        body.put("reminders", Map.of(
+            "useDefault", false,
+            "overrides", java.util.List.of(
+                Map.of("method", "popup", "minutes", 30)
+            )
+        ));
+
         logger.info("Updating Google Calendar event: id={}, title={}, start={}, end={}", 
             eventId, task.getTitle(), task.getStartTime(), task.getEndTime());
         

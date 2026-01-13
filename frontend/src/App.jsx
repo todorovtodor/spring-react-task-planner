@@ -28,10 +28,8 @@ function AppContent() {
         const user = JSON.parse(userJson)
         localStorage.setItem('user', JSON.stringify(user))
         setUser(user)
-        // Clean up URL
         window.history.replaceState({}, document.title, '/')
       } else {
-        // Check if user is in localStorage (logged in)
         const storedUser = localStorage.getItem('user')
         if (storedUser) {
           setUser(JSON.parse(storedUser))
