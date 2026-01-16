@@ -1,8 +1,7 @@
-package com.example.todoapp.config;
+package com.example.todoapp.service;
 
 import com.example.todoapp.model.Role;
 import com.example.todoapp.model.User;
-import com.example.todoapp.service.OAuth2UserService;
 import com.example.todoapp.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,7 +20,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 @Service
 public class CustomOidcUserService extends OidcUserService {

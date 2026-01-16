@@ -17,6 +17,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import com.example.todoapp.service.OAuth2UserService;
+import com.example.todoapp.service.CustomOAuth2UserService;
+import com.example.todoapp.service.CustomOidcUserService;
 import com.example.todoapp.repository.UserRepository;
 import com.example.todoapp.model.User;
 import java.util.Arrays;
@@ -58,7 +60,7 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/login", "/api/auth/register", "/oauth2/**", "/login/**").permitAll()
+                .requestMatchers("/api/auth/login", "/api/auth/register", "/oauth2/**", "/login/**", "/test-mail").permitAll()
                 .requestMatchers("/api/**").permitAll()
                 .anyRequest().denyAll()
             )
