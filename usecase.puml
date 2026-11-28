@@ -1,53 +1,55 @@
 @startuml
-' skinparams if you like
+title TodoApp - use cases
+
 skinparam usecase {
   BackgroundColor<<Unauth>> PaleGoldenrod
   BackgroundColor<<Auth>> HoneyDew
-  BackgroundColor<<Admin>> LightCoral
+  BackgroundColor<<Planned>> LightGray
 }
 
-' Actors
 actor "Unauthenticated User" as Unauth <<Unauth>>
 actor "Authenticated User"   as Auth   <<Auth>>
-actor Administrator           as Admin  <<Admin>>
+actor Administrator           as Admin  <<Planned>>
+actor "Google" as Google
 
-' Use cases for Registration & Login
 rectangle "Registration & Login" {
   Unauth --> (Register)
-  Unauth --> (Login)
-  (Register) .> (Send Welcome Email): includes
-  (Login)    --> Auth : success
+  Unauth --> (Login with e-mail and password)
+  Unauth --> (Login with Google)
+  (Register) .> (Send welcome e-mail) : includes
+  (Login with Google) --> Google
 }
 
-' Task Management
 rectangle "Task Management" {
-  Auth --> (View Task List)
-  Auth --> (Add Task)
-  Auth --> (Edit Task)
-  Auth --> (Delete Task)
-  Auth --> (Mark Task Complete)
+  Auth --> (View my tasks)
+  Auth --> (Add task)
+  Auth --> (Edit task)
+  Auth --> (Delete task)
+  Auth --> (Mark task complete)
+  (Add task)    .> (Sync with Google Calendar) : includes
+  (Edit task)   .> (Sync with Google Calendar) : includes
+  (Delete task) .> (Sync with Google Calendar) : includes
+  (Sync with Google Calendar) --> Google
 }
 
-' Email Notifications (background)
-rectangle "Email Notifications" {
-  (Send Reminder Emails) <-- Auth: schedule
-  note right of (Send Reminder Emails)
-    Runs as a background
-    batch process
+rectangle "Account" {
+  Auth --> (Edit profile)
+  Auth --> (Change password)
+  Auth --> (Switch theme)
+  Auth --> (Logout)
+}
+
+rectangle "Notifications" {
+  (Send daily reminder e-mail) <-- Auth : receives
+  note right of (Send daily reminder e-mail)
+    Scheduled job, every day at 19:00,
+    tasks starting tomorrow
   end note
 }
 
-' Profile Management
-rectangle "Profile Management" {
-  Auth --> (Change Settings)
-  Auth --> (Switch Theme)
-}
-
-' Administrator Panel
-rectangle "Admin Control Panel" {
-  Admin --> (View All Users)
-  Admin --> (Block/Delete User)
-  Admin --> (View System Logs)
+rectangle "Administration (planned, role exists but is not enforced)" {
+  Admin --> (View all users)
+  Admin --> (Block / delete user)
 }
 
 @enduml

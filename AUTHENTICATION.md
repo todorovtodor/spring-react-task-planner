@@ -1,54 +1,61 @@
 # Authentication Guide
 
 ## Overview
-- Uses Spring Security (session-based) with local login (email/password) and Google OAuth2 (Authorization Code + OIDC).
-- Roles: `USER` (default), `ADMIN` (reserved). Session is tracked via `JSESSIONID` cookie (SameSite=Lax, Secure=false in dev).
-- Passwords are BCrypt-hashed. OAuth users may have null `password`.
 
-## Local Login (Email/Password)
-1. **Register** (`POST /api/auth/register`): creates user with BCrypt password; role USER.
-2. **Login** (`POST /api/auth/login`): authenticates via `AuthenticationManager`; on success, Spring Security sets `JSESSIONID` cookie.
-3. **Session**: subsequent requests include cookie automatically; backend checks authentication for protected endpoints.
-4. **Current user**: `GET /api/auth/me` reads `SecurityContext` and returns the authenticated user.
+- **Server-side sessions.** After a successful login the server keeps the `SecurityContext` in the HTTP session and sends a `JSESSIONID` cookie (HttpOnly, SameSite=Lax; set `secure=true` behind HTTPS).
+- Two ways to log in: **e-mail + password** (BCrypt) or **Google** (OAuth2 Authorization Code + OIDC).
+- Roles: `USER` (default) and `ADMIN` (defined, not used yet).
+- The frontend keeps **no user data of its own**. It calls `GET /api/auth/me` to learn who is logged in; the cookie is the only credential.
 
-### Key Classes
-- `SecurityConfig`: configures form login endpoints, CORS, CSRF disabled for APIs, public vs protected routes.
-- `MyUserDetailsService`: loads user by username/email for Spring Security.
-- `AuthApiController`: register, login, profile endpoints.
-- `UserService`: user CRUD and password hashing.
+## Local login
 
-## OAuth2 / OIDC (Google)
-1. Frontend hits `/oauth2/authorization/google` → redirects to Google consent.
-2. Google redirects back to `/login/oauth2/code/google` with auth code.
-3. Spring exchanges code for tokens; `CustomOidcUserService`/`CustomOAuth2UserService` process attributes via `OAuth2UserService#processOAuth2User`.
-4. User is created/updated (email as key), `auth_provider=GOOGLE`, `provider_id`, tokens stored (`provider_access_token`, `provider_refresh_token`, `provider_token_expiry`).
-5. Authorities mapped from `roles` to `ROLE_*`; session established with `JSESSIONID`.
+1. `POST /api/auth/register` creates the user (BCrypt hash, role `USER`).
+2. `POST /api/auth/login` with `{email, password}`:
+   - looks the user up by e-mail and authenticates `username + password` through the `AuthenticationManager`;
+   - rotates the session id (session-fixation protection) and stores the authenticated context in the session;
+   - wrong password and unknown e-mail give the same `401 "Invalid email or password"`.
+3. Later requests carry the cookie. `GET /api/auth/me` returns the current user.
+4. `POST /api/auth/logout` invalidates the session and deletes the cookie.
 
-### Token Handling
-- Tokens saved on login; access token also kept in `OAuth2AuthorizedClientService` (in-memory by default).
-- Calendar sync uses `OAuth2AuthorizedClient` first, then stored `provider_access_token`; refreshes with `refresh_token` on 401.
+## Google login (OAuth2 / OIDC)
 
-## Public vs Protected Routes
-- **Public**: `/api/auth/register`, `/api/auth/login`, `/login/oauth2/**`, `/oauth2/**`, `/test-mail`, static assets.
-- **Protected**: `/api/tasks/**`, `/api/auth/me`, `/api/auth/profile`, `/api/oauth2/**` (after login).
+1. The SPA sends the browser to `/oauth2/authorization/google`.
+2. Google asks for consent (scopes `openid profile email` and Calendar), then redirects to `/login/oauth2/code/google`.
+3. `CustomOidcUserService` creates or links the local user (matched by e-mail, otherwise by Google `sub`), stores the access token and expiry, and exposes the **local username** as the principal name.
+4. Spring establishes the same kind of session and redirects the browser to `APP_FRONTEND_URL`; nothing about the user is placed in the URL.
+5. The SPA calls `/api/auth/me`.
 
-## Session & Cookies
-- Cookie: `JSESSIONID`, SameSite=Lax, Secure=false (dev), HttpOnly=true.
-- To log out: `POST /logout` (Spring Security) or clear session.
+Failure redirects to `/login?error=oauth2_failed`.
 
-## Data Model
-- `users`: stores credentials, provider data, theme, createdDate.
-- `user_roles`: role set per user.
-- `tasks`: linked by `user_id` (authorization enforces ownership in services/controllers).
+## Who is the caller?
 
-## Security Notes
-- BCrypt for passwords; never store plaintext.
-- CSRF disabled for API; enable if serving forms from same origin.
-- CORS allows localhost:5173 (React dev). Adjust for production origin.
-- Avoid committing real secrets; override via environment variables.
+Controllers receive `java.security.Principal`; `principal.getName()` is the username for both login types, and `UserService.getByUsername` loads the user. A session whose user no longer exists is answered with `401`. The API never reads a user id from the request.
 
-## Adding Another OAuth Provider (outline)
-1. Add provider config under `spring.security.oauth2.client.registration/ provider.*` in `application.properties`.
-2. Extend `OAuth2UserService#processOAuth2User` to map attributes for the new provider.
-3. Update allowed redirect URIs with the provider.
-4. Optionally add UI button pointing to `/oauth2/authorization/{provider}`.
+## Route rules
+
+| Route | Access |
+|-------|--------|
+| `POST /api/auth/login`, `POST /api/auth/register` | public |
+| `/oauth2/**`, `/login/**` (OAuth handshake) | public |
+| everything else under `/api/**`, Swagger UI | authenticated |
+| any other path | denied |
+
+## Token handling (Google Calendar)
+
+- The access token and its expiry are saved on the user at login; during the session Spring also holds an `OAuth2AuthorizedClient`.
+- Calendar calls use the authorized client first, then the stored token, and refresh on `401` when a refresh token is available. See [API_DOCUMENTATION.md](API_DOCUMENTATION.md#google-calendar-sync).
+
+## Security notes
+
+- Passwords: BCrypt, never logged or returned. Accounts created through Google have no password.
+- CSRF protection is off by design: SameSite=Lax cookie and JSON-only mutating endpoints. Turn it on if you add form posts or `SameSite=None`.
+- CORS allows only `APP_FRONTEND_URL`, with credentials.
+- Secrets come from environment variables ([.env.example](.env.example)); never commit them.
+- Known gaps: no login rate limiting, local e-mails are not verified before an existing account is linked to a Google login, provider tokens are stored unencrypted.
+
+## Adding another OAuth provider
+
+1. Add `spring.security.oauth2.client.registration.<id>.*` (and `provider.<id>.*` if needed) to `application.properties`.
+2. Extend `OAuth2UserService#processOAuth2User` to map the provider's attributes (Facebook is already stubbed there).
+3. Register the redirect URI `/login/oauth2/code/<id>` with the provider.
+4. Add a button linking to `/oauth2/authorization/<id>`.

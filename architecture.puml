@@ -1,40 +1,61 @@
 @startuml
 skinparam componentStyle rectangle
+title TodoApp - architecture
 
-package "Presentation (View)" {
-  [Thymeleaf Templates]
+actor User
+
+package "Frontend (React + Vite, :5173)" {
+  [Pages: Login, Register, TaskList, Profile, Settings] as SPA
 }
 
-package "Controller" {
-  [AuthController]
-  [TaskController]
-  [ReminderController]
-}
-
-package "Service" {
-  [UserService]
-  [TaskService]
-  [ReminderService]
-}
-
-package "Repository" {
-  [UserRepository]
-  [TaskRepository]
+package "Backend (Spring Boot, :8080)" {
+  package "Security" {
+    [SecurityConfig\n(session, CORS, OAuth2 login)] as Sec
+  }
+  package "Controller" {
+    [AuthApiController\n/api/auth/*] as AuthC
+    [TaskAPIController\n/api/tasks/*] as TaskC
+    [SettingsController\n/api/settings/*] as SetC
+    [ApiExceptionHandler] as Err
+  }
+  package "Service" {
+    [UserService] as UserS
+    [TaskService] as TaskS
+    [GoogleCalendarService] as CalS
+    [ReminderService\n(cron 19:00)] as RemS
+    [OAuth2 user services\n(OIDC / OAuth2)] as OAuthS
+  }
+  package "Repository" {
+    [UserRepository] as UserR
+    [TaskRepository] as TaskR
+  }
 }
 
 database "PostgreSQL" as DB
+cloud "Google\n(OAuth2, Calendar API)" as Google
+cloud "SMTP" as Smtp
 
-[Thymeleaf Templates] --> [AuthController]
-[Thymeleaf Templates] --> [TaskController]
+User --> SPA
+SPA --> Sec : "/api, /oauth2\n(JSESSIONID cookie)"
+Sec --> AuthC
+Sec --> TaskC
+Sec --> SetC
+Sec --> OAuthS : Google login
 
-[AuthController] --> [UserService]
-[TaskController] --> [TaskService]
-[ReminderController] --> [ReminderService]
+AuthC --> UserS
+SetC --> UserR
+TaskC --> TaskS
+TaskC --> UserS : caller from session
+TaskS --> TaskR
+TaskS --> CalS : best-effort sync
+OAuthS --> UserR
+UserS --> UserR
+UserS --> Smtp : welcome e-mail
+RemS --> TaskR
+RemS --> Smtp : reminders
+CalS --> Google
+Sec ..> Google : authorization code flow
 
-[UserService] --> [UserRepository]
-[TaskService] --> [TaskRepository]
-[ReminderService] --> [TaskRepository]
-
-[UserRepository] --> DB
-[TaskRepository] --> DB
+UserR --> DB
+TaskR --> DB
 @enduml

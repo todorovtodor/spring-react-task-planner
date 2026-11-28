@@ -1,0 +1,41 @@
+@startuml
+hide circle
+skinparam linetype ortho
+title TodoApp - data model
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  * username : VARCHAR <<unique>>
+  * email : VARCHAR
+  password : VARCHAR  (BCrypt, null for Google-only)
+  * theme : LIGHT | DARK
+  * auth_provider : LOCAL | GOOGLE | FACEBOOK
+  provider_id : VARCHAR
+  provider_access_token : VARCHAR(2000)
+  provider_refresh_token : VARCHAR(2000)
+  provider_token_expiry : TIMESTAMP
+  created_date : TIMESTAMP
+}
+
+entity "user_roles" as roles {
+  * user_id : BIGINT <<FK>>
+  * role : USER | ADMIN
+}
+
+entity "task" as task {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  title : VARCHAR
+  completed : BOOLEAN
+  priority : LOW | MEDIUM | HIGH
+  start_time : TIMESTAMP
+  end_time : TIMESTAMP
+  time_zone : VARCHAR
+  calendar_event_id : VARCHAR
+}
+
+users ||--o{ roles : has
+users ||--o{ task : owns
+@enduml
