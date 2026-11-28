@@ -2,7 +2,7 @@
 
 A full-stack task manager: a **Spring Boot 3 REST API** with session-based security, **Google sign-in (OAuth2/OIDC)** and **Google Calendar sync**, plus a **React (Vite)** single-page frontend. Course project (Java).
 
-![CI](https://github.com/todorovtodor/java_kursova/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/todorovtodor/spring-react-task-planner/actions/workflows/ci.yml/badge.svg)
 
 ## Features
 
