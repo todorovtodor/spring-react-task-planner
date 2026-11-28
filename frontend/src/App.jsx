@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import TaskList from './pages/TaskList'
@@ -12,31 +12,20 @@ function AppContent() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light')
-  const [searchParams] = useSearchParams()
 
   useEffect(() => {
     checkAuth()
+  }, [])
+
+  useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
+  // The server session (JSESSIONID cookie) is the only source of truth for "who is logged in".
   async function checkAuth() {
     try {
-      // Check for OAuth2 callback parameter
-      const userParam = searchParams.get('u')
-      if (userParam) {
-        const userJson = atob(userParam)
-        const user = JSON.parse(userJson)
-        localStorage.setItem('user', JSON.stringify(user))
-        setUser(user)
-        window.history.replaceState({}, document.title, '/')
-      } else {
-        const storedUser = localStorage.getItem('user')
-        if (storedUser) {
-          setUser(JSON.parse(storedUser))
-        } else {
-          setUser(null)
-        }
-      }
+      const res = await fetch('/api/auth/me')
+      setUser(res.ok ? await res.json() : null)
     } catch (err) {
       console.error('Auth check failed:', err)
       setUser(null)
@@ -45,10 +34,13 @@ function AppContent() {
     }
   }
 
-  function handleLogout() {
-    setUser(null)
-    localStorage.removeItem('user')
-    window.location.href = '/login'
+  async function handleLogout() {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' })
+    } finally {
+      setUser(null)
+      window.location.href = '/login'
+    }
   }
 
   function toggleTheme() {

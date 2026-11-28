@@ -6,9 +6,8 @@ export default function Navigation({ user, onLogout, theme, onThemeToggle }) {
   const location = useLocation()
   const [showUserMenu, setShowUserMenu] = useState(false)
 
-  function handleLogout() {
-    fetch('/logout', { method: 'POST' })
-    onLogout()
+  async function handleLogout() {
+    await onLogout()
     navigate('/login')
   }
 

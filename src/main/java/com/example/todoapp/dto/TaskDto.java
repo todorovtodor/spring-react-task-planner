@@ -3,11 +3,13 @@ package com.example.todoapp.dto;
 import java.time.LocalDateTime;
 import com.example.todoapp.model.Priority;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public class TaskDto {
     private Long id;
 
     @NotBlank(message = "Заглавието е задължително")
+    @Size(max = 255, message = "Заглавието е до 255 символа")
     private String title;
 
     private boolean completed;

@@ -7,8 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import java.security.Principal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -24,13 +23,13 @@ public class SettingsController {
     }
 
     @GetMapping
-    public ResponseEntity<?> getSettings(@AuthenticationPrincipal UserDetails principal) {
+    public ResponseEntity<?> getSettings(Principal principal) {
         if (principal == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "Not authenticated"));
         }
 
-        return userRepository.findByUsername(principal.getUsername())
+        return userRepository.findByUsername(principal.getName())
                 .<ResponseEntity<?>>map(user -> ResponseEntity.ok(Map.of(
                         "username", user.getUsername(),
                         "email", user.getEmail(),
@@ -41,14 +40,14 @@ public class SettingsController {
     }
 
     @PutMapping("/theme")
-    public ResponseEntity<?> updateTheme(@AuthenticationPrincipal UserDetails principal,
+    public ResponseEntity<?> updateTheme(Principal principal,
                                          @Valid @RequestBody ThemeUpdateRequest request) {
         if (principal == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "Not authenticated"));
         }
 
-        User user = userRepository.findByUsername(principal.getUsername())
+        User user = userRepository.findByUsername(principal.getName())
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         user.setTheme(request.theme);

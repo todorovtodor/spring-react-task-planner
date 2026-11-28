@@ -18,7 +18,7 @@ export default function TaskList({ user }) {
   async function fetchTasks() {
     try {
       setLoading(true)
-      const res = await fetch(`/api/tasks?userId=${user.id}`)
+      const res = await fetch(`/api/tasks`)
       if (!res.ok) {
         if (res.status === 401) navigate('/login')
         throw new Error('Failed to fetch tasks')
@@ -53,7 +53,7 @@ export default function TaskList({ user }) {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
     try {
-      const res = await fetch(`/api/tasks?userId=${user.id}`, {
+      const res = await fetch(`/api/tasks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: newTask.title, startTime, endTime, timeZone })
@@ -72,7 +72,7 @@ export default function TaskList({ user }) {
       const task = tasks.find(t => t.id === id)
       if (!task) return
       
-      const res = await fetch(`/api/tasks/${id}?userId=${user.id}`, { 
+      const res = await fetch(`/api/tasks/${id}`, { 
         method: 'PUT', 
         headers: { 'Content-Type': 'application/json' }, 
         body: JSON.stringify({ 
@@ -93,7 +93,7 @@ export default function TaskList({ user }) {
   async function handleDeleteTask(id) {
     if (!confirm('Delete this task?')) return
     try {
-      const res = await fetch(`/api/tasks/${id}?userId=${user.id}`, { method: 'DELETE' })
+      const res = await fetch(`/api/tasks/${id}`, { method: 'DELETE' })
       if (!res.ok) throw new Error('Failed to delete task')
       fetchTasks()
     } catch (err) {
@@ -104,7 +104,7 @@ export default function TaskList({ user }) {
   async function handleEditTask(id, formData = null) {
     const data = formData || editForm
     try {
-      const res = await fetch(`/api/tasks/${id}?userId=${user.id}`, {
+      const res = await fetch(`/api/tasks/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
@@ -316,7 +316,13 @@ export default function TaskList({ user }) {
                   <button className="btn btn-small" onClick={() => {
                     const startTime = `${editForm.startDate}T${editForm.startTime}`
                     const endTime = `${editForm.endDate}T${editForm.endTime}`
-                    handleEditTask(task.id, { ...editForm, startTime, endTime })
+                    handleEditTask(task.id, {
+                      title: editForm.title,
+                      startTime,
+                      endTime,
+                      completed: task.completed,
+                      priority: task.priority
+                    })
                   }}>Save</button>
                   <button className="btn btn-small" onClick={() => setEditingId(null)}>Cancel</button>
                 </div>

@@ -1,5 +1,6 @@
 package com.example.todoapp.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.Set;
@@ -15,6 +16,7 @@ public class User {
     private String username;
 
     @Column(nullable = true)
+    @JsonIgnore
     private String password;
 
     @ElementCollection(fetch = FetchType.EAGER)
@@ -38,9 +40,11 @@ public class User {
     private String providerId;
 
     @Column(nullable = true, length = 2000)
+    @JsonIgnore
     private String providerAccessToken;
 
     @Column(nullable = true, length = 2000)
+    @JsonIgnore
     private String providerRefreshToken;
 
     @Column(nullable = true)
@@ -48,6 +52,13 @@ public class User {
 
     @Column(nullable = true, updatable = false)
     private LocalDateTime createdDate;
+
+    @PrePersist
+    void onCreate() {
+        if (createdDate == null) {
+            createdDate = LocalDateTime.now();
+        }
+    }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

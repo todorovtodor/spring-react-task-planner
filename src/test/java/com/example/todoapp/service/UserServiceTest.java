@@ -31,7 +31,6 @@ class UserServiceTest {
     @Mock
     private JavaMailSender mailSender;
 
-    @InjectMocks
     private UserService service;
 
     @Captor
@@ -41,6 +40,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
+        service = new UserService(userRepo, passwordEncoder, Optional.of(mailSender));
         existingUser = new User();
         existingUser.setId(42L);
         existingUser.setUsername("todor");

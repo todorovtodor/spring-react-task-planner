@@ -2,153 +2,185 @@ package com.example.todoapp.service;
 
 import com.example.todoapp.dto.TaskDto;
 import com.example.todoapp.mapper.TaskMapper;
+import com.example.todoapp.model.Priority;
 import com.example.todoapp.model.Task;
+import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TaskServiceTest {
 
-    @Mock
-    private TaskRepository repo;
+    @Mock private TaskRepository repo;
+    @Mock private TaskMapper mapper;
+    @Mock private GoogleCalendarService calendar;
 
-    @Mock
-    private TaskMapper mapper;
-
-    @InjectMocks
     private TaskService service;
-
-    private Task task1;
-    private Task task2;
-    private TaskDto dto1;
-    private TaskDto dto2;
+    private User owner;
+    private User stranger;
+    private Task task;
+    private TaskDto dto;
 
     @BeforeEach
     void setUp() {
+        service = new TaskService(repo, mapper, calendar);
+
+        owner = user(1L);
+        stranger = user(2L);
+
         LocalDateTime now = LocalDateTime.now();
-        
-        task1 = new Task();
-        task1.setId(1L);
-        task1.setTitle("First");
-        task1.setCompleted(false);
-        task1.setStartTime(now);
-        task1.setEndTime(now.plusHours(1));
+        task = new Task();
+        task.setId(10L);
+        task.setTitle("First");
+        task.setStartTime(now);
+        task.setEndTime(now.plusHours(1));
+        task.setUser(owner);
 
-        task2 = new Task();
-        task2.setId(2L);
-        task2.setTitle("Second");
-        task2.setCompleted(true);
-        task2.setStartTime(now.plusDays(1));
-        task2.setEndTime(now.plusDays(1).plusHours(1));
+        dto = new TaskDto();
+        dto.setId(10L);
+        dto.setTitle("First");
+        dto.setStartTime(task.getStartTime());
+        dto.setEndTime(task.getEndTime());
+    }
 
-        dto1 = new TaskDto();
-        dto1.setId(1L);
-        dto1.setTitle("First");
-        dto1.setCompleted(false);
-        dto1.setStartTime(task1.getStartTime());
-        dto1.setEndTime(task1.getEndTime());
-
-        dto2 = new TaskDto();
-        dto2.setId(2L);
-        dto2.setTitle("Second");
-        dto2.setCompleted(true);
-        dto2.setStartTime(task2.getStartTime());
-        dto2.setEndTime(task2.getEndTime());
+    private static User user(Long id) {
+        User u = new User();
+        u.setId(id);
+        u.setUsername("user" + id);
+        return u;
     }
 
     @Test
-    void findAllReturnsMappedDtosInOrder() {
-        Sort sort = Sort.by("startTime").ascending();
-        when(repo.findAll(sort)).thenReturn(Arrays.asList(task1, task2));
-        when(mapper.toDto(task1)).thenReturn(dto1);
-        when(mapper.toDto(task2)).thenReturn(dto2);
+    void findAllForUserQueriesOnlyThatUsersTasks() {
+        when(repo.findAllByUser(owner, Sort.by("startTime").ascending())).thenReturn(List.of(task));
+        when(mapper.toDto(task)).thenReturn(dto);
 
-        List<TaskDto> result = service.findAll(sort);
-
-        assertThat(result).containsExactly(dto1, dto2);
-        verify(repo).findAll(sort);
-        verify(mapper).toDto(task1);
-        verify(mapper).toDto(task2);
+        assertThat(service.findAllForUser(owner)).containsExactly(dto);
     }
 
     @Test
-    void findByIdExisting() {
-        when(repo.findById(1L)).thenReturn(Optional.of(task1));
-        when(mapper.toDto(task1)).thenReturn(dto1);
+    void createAssignsOwnerDefaultsTimeZoneAndSyncsCalendar() {
+        Task entity = new Task();
+        entity.setPriority(null); // what the mapper produces when the client omits it
+        when(mapper.toEntity(dto)).thenReturn(entity);
+        when(repo.save(entity)).thenReturn(entity);
+        when(mapper.toDto(entity)).thenReturn(dto);
 
-        TaskDto result = service.findById(1L);
+        assertThat(service.create(owner, dto)).isEqualTo(dto);
 
-        assertThat(result).isEqualTo(dto1);
-        verify(repo).findById(1L);
-        verify(mapper).toDto(task1);
+        assertThat(entity.getUser()).isSameAs(owner);
+        assertThat(entity.getTimeZone()).isEqualTo("UTC");
+        assertThat(entity.getPriority()).isEqualTo(Priority.MEDIUM);
+        verify(calendar).createEventForTask(owner, entity);
     }
 
     @Test
-    void findByIdNotFoundThrows() {
-        when(repo.findById(99L)).thenReturn(Optional.empty());
+    void createSucceedsEvenIfCalendarFails() {
+        Task entity = new Task();
+        entity.setPriority(null); // what the mapper produces when the client omits it
+        when(mapper.toEntity(dto)).thenReturn(entity);
+        when(repo.save(entity)).thenReturn(entity);
+        when(mapper.toDto(entity)).thenReturn(dto);
+        doThrow(new IllegalStateException("google down")).when(calendar).createEventForTask(owner, entity);
 
-        assertThatThrownBy(() -> service.findById(99L))
+        assertThat(service.create(owner, dto)).isEqualTo(dto);
+    }
+
+    @Test
+    void updateChangesOwnedTask() {
+        TaskDto changes = new TaskDto();
+        changes.setTitle("Updated");
+        changes.setCompleted(true);
+        changes.setStartTime(task.getStartTime());
+        changes.setEndTime(task.getEndTime());
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+        when(repo.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
+        when(mapper.toDto(any(Task.class))).thenReturn(dto);
+
+        service.update(owner, 10L, changes);
+
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().getTitle()).isEqualTo("Updated");
+        assertThat(saved.getValue().isCompleted()).isTrue();
+        assertThat(saved.getValue().getPriority()).isEqualTo(Priority.MEDIUM); // null in DTO keeps the old value
+    }
+
+    @Test
+    void updateOfSomeoneElsesTaskIsNotFoundAndNothingIsSaved() {
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+
+        assertThatThrownBy(() -> service.update(stranger, 10L, dto))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Task not found: 99");
+                .hasMessageContaining("Task not found: 10");
+        verify(repo, never()).save(any());
     }
 
     @Test
-    void createMapsAndSaves() {
-        when(mapper.toEntity(dto1)).thenReturn(task1);
-        when(repo.save(task1)).thenReturn(task1);
-        when(mapper.toDto(task1)).thenReturn(dto1);
+    void updateSyncsCalendarOnlyWhenTitleOrTimeChanged() {
+        task.setCalendarEventId("evt");
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+        when(repo.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
+        when(mapper.toDto(any(Task.class))).thenReturn(dto);
 
-        TaskDto result = service.create(dto1);
+        TaskDto onlyCompleted = new TaskDto();
+        onlyCompleted.setTitle(task.getTitle());
+        onlyCompleted.setStartTime(task.getStartTime());
+        onlyCompleted.setEndTime(task.getEndTime());
+        onlyCompleted.setCompleted(true);
+        service.update(owner, 10L, onlyCompleted);
+        verify(calendar, never()).updateEventForTask(any(), any());
 
-        assertThat(result).isEqualTo(dto1);
-        verify(mapper).toEntity(dto1);
-        verify(repo).save(task1);
-        verify(mapper).toDto(task1);
+        onlyCompleted.setTitle("Renamed");
+        service.update(owner, 10L, onlyCompleted);
+        verify(calendar).updateEventForTask(owner, task);
     }
 
     @Test
-    void updateExisting() {
-        LocalDateTime newTime = LocalDateTime.now().plusDays(2);
-        TaskDto updated = new TaskDto();
-        updated.setTitle("Updated");
-        updated.setCompleted(true);
-        updated.setStartTime(newTime);
-        updated.setEndTime(newTime.plusHours(1));
+    void deleteRemovesOwnedTaskAndItsCalendarEvent() {
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
 
-        when(repo.findById(1L)).thenReturn(Optional.of(task1));
-        when(repo.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(mapper.toDto(any(Task.class))).thenReturn(dto1);
+        service.delete(owner, 10L);
 
-        TaskDto result = service.update(1L, updated);
-
-        assertThat(result).isEqualTo(dto1);
-        ArgumentCaptor<Task> captor = ArgumentCaptor.forClass(Task.class);
-        verify(repo).save(captor.capture());
-        Task saved = captor.getValue();
-        assertThat(saved.getTitle()).isEqualTo("Updated");
-        assertThat(saved.isCompleted()).isTrue();
-        assertThat(saved.getStartTime()).isEqualTo(updated.getStartTime());
-        assertThat(saved.getEndTime()).isEqualTo(updated.getEndTime());
+        verify(calendar).deleteEventForTask(owner, task);
+        verify(repo).delete(task);
     }
 
     @Test
-    void deleteByIdInvokesRepo() {
-        service.delete(5L);
-        verify(repo).deleteById(5L);
+    void deleteStillRemovesTaskWhenCalendarFails() {
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+        doThrow(new IllegalStateException("token expired")).when(calendar).deleteEventForTask(owner, task);
+
+        service.delete(owner, 10L);
+
+        verify(repo).delete(task);
+    }
+
+    @Test
+    void deleteOfSomeoneElsesTaskIsNotFoundAndNothingIsDeleted() {
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+
+        assertThatThrownBy(() -> service.delete(stranger, 10L))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(repo, never()).delete(any());
+        verify(calendar, never()).deleteEventForTask(any(), any());
     }
 }

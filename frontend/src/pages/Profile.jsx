@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-export default function Profile() {
+export default function Profile({ onUserUpdate }) {
   const navigate = useNavigate()
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -18,14 +18,12 @@ export default function Profile() {
 
   async function fetchUserProfile() {
     try {
-      // Get user from localStorage first
-      const storedUser = localStorage.getItem('user')
-      if (!storedUser) {
+      const res = await fetch('/api/auth/me')
+      if (!res.ok) {
         navigate('/login')
         return
       }
-      
-      const userData = JSON.parse(storedUser)
+      const userData = await res.json()
       setUser(userData)
       setForm(userData)
       setLoading(false)
@@ -43,9 +41,16 @@ export default function Profile() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form)
       })
-      if (!res.ok) throw new Error('Failed to update profile')
-      setUser(form)
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.message || 'Failed to update profile')
+      }
+      const updated = await res.json()
+      setUser(updated)
+      setForm(updated)
+      setError('')
       setEditing(false)
+      onUserUpdate && onUserUpdate()
       setSuccess('Profile updated successfully!')
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
@@ -104,7 +109,7 @@ export default function Profile() {
             </div>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button className="btn btn-primary" onClick={() => setEditing(true)}>Edit Profile</button>
-              {!user.authProvider && (
+              {user.authProvider === 'LOCAL' && (
                 <button className="btn btn-secondary" onClick={() => setChangingPassword(!changingPassword)}>
                   {changingPassword ? 'Cancel' : 'Change Password'}
                 </button>

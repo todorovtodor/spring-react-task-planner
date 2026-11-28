@@ -4,28 +4,37 @@ import com.example.todoapp.dto.LoginRequest;
 import com.example.todoapp.dto.RegisterRequest;
 import com.example.todoapp.model.User;
 import com.example.todoapp.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
+import java.security.Principal;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class AuthApiController {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthApiController.class);
+    private static final int MIN_PASSWORD_LENGTH = 6;
+
     private final UserService userService;
     private final AuthenticationManager authenticationManager;
+    private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
     public AuthApiController(UserService userService, AuthenticationManager authenticationManager) {
         this.userService = userService;
@@ -36,140 +45,120 @@ public class AuthApiController {
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
         try {
             User user = userService.register(request.getUsername(), request.getPassword(), request.getEmail());
-            Map<String, Object> response = new HashMap<>();
-            response.put("id", user.getId());
-            response.put("username", user.getUsername());
-            response.put("email", user.getEmail());
-            response.put("message", "Registration successful");
-            return ResponseEntity.status(HttpStatus.CREATED).body(response);
+            Map<String, Object> body = userBody(user);
+            body.put("message", "Registration successful");
+            return ResponseEntity.status(HttpStatus.CREATED).body(body);
         } catch (IllegalArgumentException e) {
-            Map<String, String> error = new HashMap<>();
-            error.put("message", e.getMessage());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+            return error(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {
-            Map<String, String> error = new HashMap<>();
-            error.put("message", "Registration failed: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+            logger.error("Registration failed", e);
+            return error(HttpStatus.INTERNAL_SERVER_ERROR, "Registration failed");
         }
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request,
+                                   HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         try {
-            logger.info("Login attempt for email: {}", request.getEmail());
-            
             User user = userService.findByEmail(request.getEmail())
-                    .orElseThrow(() -> {
-                        logger.warn("User not found for email: {}", request.getEmail());
-                        return new RuntimeException("User not found");
-                    });
-
-            logger.info("User found: {} ({}), attempting authentication", user.getUsername(), user.getEmail());
-            
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown e-mail"));
             Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(
-                            user.getUsername(),
-                            request.getPassword()
-                    )
-            );
+                    new UsernamePasswordAuthenticationToken(user.getUsername(), request.getPassword()));
 
-            logger.info("Authentication successful for user: {}", user.getUsername());
-            SecurityContextHolder.getContext().setAuthentication(authentication);
+            // new session id after login (session fixation protection), then persist the login in the session
+            if (httpRequest.getSession(false) != null) {
+                httpRequest.changeSessionId();
+            }
+            storeInSession(authentication, httpRequest, httpResponse);
 
-            Map<String, Object> response = new HashMap<>();
-            response.put("id", user.getId());
-            response.put("username", user.getUsername());
-            response.put("email", user.getEmail());
-            response.put("message", "Login successful");
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            logger.error("Login failed: {}", e.getMessage(), e);
-            Map<String, String> error = new HashMap<>();
-            error.put("message", "Login failed: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+            Map<String, Object> body = userBody(user);
+            body.put("message", "Login successful");
+            return ResponseEntity.ok(body);
+        } catch (IllegalArgumentException | AuthenticationException e) {
+            // same answer for unknown e-mail and wrong password: do not reveal which accounts exist
+            logger.info("Failed login attempt");
+            return error(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
     }
 
     @GetMapping("/me")
-    public ResponseEntity<?> getCurrentUser() {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Not authenticated"));
-            }
-
-            String username = authentication.getName();
-            User user = userService.findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("id", user.getId());
-            response.put("username", user.getUsername());
-            response.put("email", user.getEmail());
-            response.put("createdDate", user.getCreatedDate());
-            response.put("authProvider", authentication.getAuthorities().toString());
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Not authenticated"));
-        }
+    public ResponseEntity<?> getCurrentUser(Principal principal) {
+        return ResponseEntity.ok(userBody(userService.getByUsername(principal.getName())));
     }
 
     @PutMapping("/profile")
-    public ResponseEntity<?> updateProfile(@RequestBody Map<String, String> request) {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Not authenticated"));
-            }
+    public ResponseEntity<?> updateProfile(@RequestBody Map<String, String> request,
+                                           Authentication authentication,
+                                           HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        User user = userService.getByUsername(authentication.getName());
 
-            String username = authentication.getName();
-            User user = userService.findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("User not found"));
+        String newUsername = request.get("username");
+        String newEmail = request.get("email");
+        boolean usernameChanged = newUsername != null && !newUsername.equals(user.getUsername());
+        boolean emailChanged = newEmail != null && !newEmail.equals(user.getEmail());
 
-            if (request.containsKey("email") && request.get("email") != null) {
-                user.setEmail(request.get("email"));
-            }
-            if (request.containsKey("username") && request.get("username") != null) {
-                user.setUsername(request.get("username"));
-            }
-            
-            userService.save(user);
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("id", user.getId());
-            response.put("username", user.getUsername());
-            response.put("email", user.getEmail());
-            response.put("message", "Profile updated successfully");
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "Update failed: " + e.getMessage()));
+        if (usernameChanged && (newUsername.length() < 3 || newUsername.length() > 50)) {
+            return error(HttpStatus.BAD_REQUEST, "Username must be between 3 and 50 characters");
         }
+        if (emailChanged && !newEmail.matches("^[^@\\s]+@[^@\\s]+$")) {
+            return error(HttpStatus.BAD_REQUEST, "Email must be valid");
+        }
+        if (usernameChanged && userService.findByUsername(newUsername).isPresent()) {
+            return error(HttpStatus.CONFLICT, "Username already exists");
+        }
+        if (emailChanged && userService.findByEmail(newEmail).isPresent()) {
+            return error(HttpStatus.CONFLICT, "Email already registered");
+        }
+
+        if (usernameChanged) user.setUsername(newUsername);
+        if (emailChanged) user.setEmail(newEmail);
+        userService.save(user);
+
+        if (usernameChanged) {
+            // the session identifies the user by username, so re-issue it under the new name
+            storeInSession(new UsernamePasswordAuthenticationToken(
+                    user.getUsername(), null, authentication.getAuthorities()), httpRequest, httpResponse);
+        }
+
+        Map<String, Object> body = userBody(user);
+        body.put("message", "Profile updated successfully");
+        return ResponseEntity.ok(body);
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> request) {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Not authenticated"));
-            }
+    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> request, Principal principal) {
+        User user = userService.getByUsername(principal.getName());
+        String oldPassword = request.get("oldPassword");
+        String newPassword = request.get("newPassword");
 
-            String username = authentication.getName();
-            User user = userService.findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-
-            String oldPassword = request.get("oldPassword");
-            String newPassword = request.get("newPassword");
-
-            if (!userService.verifyPassword(user, oldPassword)) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "Current password is incorrect"));
-            }
-
-            userService.updatePassword(user, newPassword);
-
-            return ResponseEntity.ok(Map.of("message", "Password changed successfully"));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "Failed to change password: " + e.getMessage()));
+        if (oldPassword == null || !userService.verifyPassword(user, oldPassword)) {
+            return error(HttpStatus.BAD_REQUEST, "Current password is incorrect");
         }
+        if (newPassword == null || newPassword.length() < MIN_PASSWORD_LENGTH) {
+            return error(HttpStatus.BAD_REQUEST, "Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
+        }
+        userService.updatePassword(user, newPassword);
+        return ResponseEntity.ok(Map.of("message", "Password changed successfully"));
+    }
+
+    private void storeInSession(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
+    }
+
+    private Map<String, Object> userBody(User user) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("id", user.getId());
+        body.put("username", user.getUsername());
+        body.put("email", user.getEmail());
+        body.put("authProvider", user.getAuthProvider().name());
+        body.put("createdDate", user.getCreatedDate());
+        return body;
+    }
+
+    private ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("message", message));
     }
 }

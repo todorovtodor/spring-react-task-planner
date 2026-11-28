@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 
 export default function Login({ onLoginSuccess }) {
@@ -6,24 +6,10 @@ export default function Login({ onLoginSuccess }) {
   const [searchParams] = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(
+    searchParams.get('error') === 'oauth2_failed' ? 'Google sign-in failed. Please try again.' : ''
+  )
   const [loading, setLoading] = useState(false)
-
-  useEffect(() => {
-    // Handle OAuth2 redirect callback
-    const userParam = searchParams.get('u')
-    if (userParam) {
-      try {
-        const userJson = atob(userParam)
-        const user = JSON.parse(userJson)
-        localStorage.setItem('user', JSON.stringify(user))
-        onLoginSuccess()
-        navigate('/')
-      } catch (err) {
-        setError('OAuth2 login failed: ' + err.message)
-      }
-    }
-  }, [searchParams, onLoginSuccess, navigate])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -42,11 +28,8 @@ export default function Login({ onLoginSuccess }) {
         throw new Error(data.message || 'Login failed')
       }
 
-      const user = await res.json()
-      // Store user in localStorage
-      localStorage.setItem('user', JSON.stringify(user))
-      
-      onLoginSuccess()
+      // the server set the session cookie; App re-reads the user from /api/auth/me
+      await onLoginSuccess()
       navigate('/')
     } catch (err) {
       setError(err.message)
@@ -56,8 +39,6 @@ export default function Login({ onLoginSuccess }) {
   }
 
   function handleGoogleLogin() {
-    console.log('Google login button clicked')
-    console.log('Redirecting to /oauth2/authorization/google')
     window.location.href = '/oauth2/authorization/google'
   }
 
