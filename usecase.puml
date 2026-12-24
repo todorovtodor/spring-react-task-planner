@@ -35,6 +35,8 @@ rectangle "Task Management" {
 rectangle "Account" {
   Auth --> (Edit profile)
   Auth --> (Change password)
+  Auth --> (Connect Google Calendar)
+  (Connect Google Calendar) --> Google
   Auth --> (Switch theme)
   Auth --> (Logout)
 }
@@ -42,8 +44,8 @@ rectangle "Account" {
 rectangle "Notifications" {
   (Send daily reminder e-mail) <-- Auth : receives
   note right of (Send daily reminder e-mail)
-    Scheduled job, every day at 19:00,
-    tasks starting tomorrow
+    Hourly job, sent at 19:00 the evening before
+    in the task's time zone, open tasks only
   end note
 }
 

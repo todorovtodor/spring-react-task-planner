@@ -1,6 +1,6 @@
 # TodoApp API Documentation
 
-Base URL (development): `http://localhost:8080`. The React dev server (`http://localhost:5173`) proxies `/api`, `/oauth2` and `/login/oauth2` to it, so the browser uses a single origin.
+Base URL (development): `http://localhost:8080`. The frontend on `http://localhost:5173` (Vite dev server, or nginx under Docker Compose) proxies `/api`, `/oauth2` and `/login/oauth2` to it, so the browser uses a single origin.
 
 Interactive docs: Swagger UI at `/swagger-ui.html` (requires a logged-in session).
 
@@ -10,14 +10,15 @@ Interactive docs: Swagger UI at `/swagger-ui.html` (requires a logged-in session
 - **Authentication = session cookie** (`JSESSIONID`, HttpOnly, SameSite=Lax) issued by login. Browsers send it automatically; other clients must keep the cookie.
 - Only `POST /api/auth/register`, `POST /api/auth/login` and the OAuth2 endpoints are public. Any other `/api/**` call without a session returns `401 {"message":"Unauthorized"}`.
 - **The user is never passed in the request.** Endpoints act on the logged-in user.
-- Errors have the shape `{"message": "..."}`:
+- E-mails are unique ignoring case.
+- Client errors have the shape `{"message": "..."}`:
 
 | Status | When |
 |--------|------|
-| 400 | Validation failed (`field: reason; ...`) or a business rule was violated |
+| 400 | Malformed JSON, unknown enum value, validation failed (`field: reason; ...`), or a business rule was violated (including a taken username/e-mail on registration) |
 | 401 | Not logged in, or wrong credentials on login |
-| 404 | Task does not exist **or belongs to another user** (deliberately indistinguishable) |
-| 409 | Profile update collides with an existing username/e-mail |
+| 404 | Task does not exist **or belongs to another user** (deliberately indistinguishable), or unknown `/api` path |
+| 409 | Profile update collides with an existing username/e-mail, or a write conflicts with existing data |
 
 ## Authentication
 
@@ -32,7 +33,7 @@ Username 3-50 characters, valid e-mail, password at least 6 characters, username
 `201 Created`
 ```json
 { "id": 1, "username": "john_doe", "email": "john@example.com", "authProvider": "LOCAL",
-  "createdDate": "2026-01-17T09:00:00", "message": "Registration successful" }
+  "googleConnected": false, "createdDate": "2026-01-17T09:00:00", "message": "Registration successful" }
 ```
 
 ### `POST /api/auth/login`
@@ -41,7 +42,7 @@ Username 3-50 characters, valid e-mail, password at least 6 characters, username
 { "email": "john@example.com", "password": "secret123" }
 ```
 
-`200 OK` returns the same user object (message `Login successful`) and sets the session cookie. Wrong password and unknown e-mail both return `401 {"message":"Invalid email or password"}`.
+The e-mail is matched ignoring case. `200 OK` returns the same user object (message `Login successful`) and sets the session cookie. Wrong password and unknown e-mail both return `401 {"message":"Invalid email or password"}`.
 
 ### `GET /api/auth/me`
 
@@ -61,7 +62,7 @@ Both fields are optional. Returns the updated user. If the username changes, the
 { "oldPassword": "secret123", "newPassword": "evenBetter456" }
 ```
 
-`400` if the current password is wrong or the new one is shorter than 6 characters. Accounts created through Google have no password.
+`400` if the current password is wrong or the new one is shorter than 6 characters. Accounts created through Google have no password, so they cannot use this.
 
 ### `POST /api/auth/logout`
 
@@ -90,13 +91,13 @@ Task object:
 }
 ```
 
-`title` is required (max 255). `priority` is `LOW`, `MEDIUM` (default) or `HIGH`. `timeZone` defaults to `UTC`. `id` in a request body is ignored.
+`title` is required (max 255). `priority` is `LOW`, `MEDIUM` (default) or `HIGH`. `timeZone` must be a known IANA zone and defaults to `UTC`. If both times are given, `endTime` must be after `startTime`. `id` in a request body is ignored.
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/tasks` | Tasks of the logged-in user, ordered by `startTime` |
 | POST | `/api/tasks` | Create; `201` with `Location: /api/tasks/{id}` |
-| PUT | `/api/tasks/{id}` | Update title, times, completed, priority (priority is kept if omitted) |
+| PUT | `/api/tasks/{id}` | Update title, times, time zone, completed, priority. Priority and time zone are kept if omitted; omitted times are cleared |
 | DELETE | `/api/tasks/{id}` | Delete; `204` |
 
 For `PUT`/`DELETE` on a task that is not yours the answer is `404`.
@@ -104,9 +105,9 @@ For `PUT`/`DELETE` on a task that is not yours the answer is `404`.
 ## Google sign-in (OAuth2 / OpenID Connect)
 
 1. The SPA sends the browser to `/oauth2/authorization/google`.
-2. Spring redirects to Google with scopes `openid profile email https://www.googleapis.com/auth/calendar`, `access_type=offline`, `prompt=consent` (see `CustomAuthorizationRequestResolver`).
-3. Google redirects back to `/login/oauth2/code/google`. `CustomOidcUserService` creates or links the local user (matched by e-mail), stores the Google access token and its expiry, and maps roles to authorities.
-4. Spring creates the normal server session and redirects the browser to the frontend (`APP_FRONTEND_URL`). On failure it redirects to `/login?error=oauth2_failed`.
+2. Spring redirects to Google with scopes `openid profile email https://www.googleapis.com/auth/calendar`, `access_type=offline` and `prompt=consent` (set through the `authorization-uri` property).
+3. Google redirects back to `/login/oauth2/code/google`. `CustomOidcUserService` finds or creates the local user by Google `sub` (see [account linking](AUTHENTICATION.md#account-linking)), and Spring stores the access and refresh tokens in `oauth2_authorized_client`.
+4. Spring creates the normal server session and redirects the browser to the frontend (`APP_FRONTEND_URL`). On failure it redirects to `/login?error=account_exists` (the e-mail belongs to another account) or `/login?error=oauth2_failed`.
 5. The SPA calls `GET /api/auth/me`; no user data travels in the redirect URL.
 
 ## Google Calendar sync
@@ -115,13 +116,13 @@ For `PUT`/`DELETE` on a task that is not yours the answer is `404`.
 
 | Task operation | Calendar call |
 |----------------|---------------|
-| create (with `startTime`) | `POST /calendar/v3/calendars/primary/events`, the returned event id is saved in `calendarEventId` |
-| update of title or times | `PUT .../events/{eventId}` |
-| delete | `DELETE .../events/{eventId}` |
+| create (with `startTime`) | `POST /calendar/v3/calendars/primary/events`, the returned event id is saved on the task |
+| update of title, times or time zone | `PUT .../events/{eventId}`; `POST` if the task has no event yet; `DELETE` if `startTime` was cleared |
+| delete | `DELETE .../events/{eventId}` (an event that is already gone counts as deleted) |
 
-Each event carries `timeZone` and a 30-minute pop-up reminder. The access token comes from the `OAuth2AuthorizedClient` of the current session, falling back to the token stored on the user; a `401` from Google triggers a refresh when a refresh token is available.
+Each event carries the task's time zone and a 30-minute pop-up reminder. The access token comes from `OAuth2AuthorizedClientManager`, which refreshes an expired token and stores the new one.
 
-Sync is **best effort**: users without a Google token are skipped, and a Google failure is logged but never blocks creating, editing or deleting a task.
+Sync is **best effort**: users without a stored Google token are skipped, and a calendar failure is logged but never fails the task request.
 
 ## Data model
 

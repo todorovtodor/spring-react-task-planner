@@ -1,59 +1,31 @@
 # Todo App Frontend
 
-A simple React + Vite frontend for the Todo App (Java Spring Boot backend).
+React 18 + Vite single-page app for the Spring Boot backend in the repository root.
 
-## Quick Start
+## Development
 
-### 1. Install Node.js (if not installed)
+Requires Node.js 20 or newer.
 
-Download and install from https://nodejs.org/ (LTS version recommended).
-
-### 2. Install Dependencies
+Start the backend from the repository root:
 
 ```bash
-npm install
-```
-
-### 3. Start Dev Server
-
-```bash
-npm run dev
-```
-
-The frontend will run on `http://localhost:5173` and automatically forward `/api` requests to `http://localhost:8080` (the backend).
-
-## Running Both Backend & Frontend
-
-**Terminal 1 - Backend:**
-```bash
-cd d:\todoapp
 mvn spring-boot:run
 ```
 
-**Terminal 2 - Frontend:**
+Start the frontend in a second terminal:
+
 ```bash
-cd d:\todoapp\frontend
+cd frontend
+npm install
 npm run dev
 ```
 
-Then open http://localhost:5173 in your browser.
+Open http://localhost:5173. The dev server proxies `/api`, `/oauth2` and `/login/oauth2` to the backend on http://localhost:8080.
 
-## Build for Production
+## Production build
 
 ```bash
 npm run build
 ```
 
-Output goes to `dist/`.
-
-## Environment
-
-- **Frontend Dev Server:** http://localhost:5173
-- **Backend Server:** http://localhost:8080
-- **API Proxy:** `/api` → `http://localhost:8080/api`
-
-## Troubleshooting
-
-- **Port 5173 in use:** Change it in `vite.config.js` → `server.port`
-- **Backend not responding:** Ensure backend is running on `http://localhost:8080`
-- **CORS errors:** The Vite dev proxy handles this automatically
+Output goes to `dist/`. The `Dockerfile` builds it and serves it with nginx (`nginx.conf`), which proxies the same paths to a host named `backend` on port 8080.

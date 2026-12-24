@@ -6,36 +6,48 @@ title TodoApp - data model
 entity "users" as users {
   * id : BIGINT <<PK>>
   --
-  * username : VARCHAR <<unique>>
-  * email : VARCHAR
-  password : VARCHAR  (BCrypt, null for Google-only)
+  * username : VARCHAR(255) <<unique>>
+  * email : VARCHAR(255) <<unique lower(email)>>
+  password : VARCHAR(255)  (BCrypt, null for Google-only)
   * theme : LIGHT | DARK
-  * auth_provider : LOCAL | GOOGLE | FACEBOOK
-  provider_id : VARCHAR
-  provider_access_token : VARCHAR(2000)
-  provider_refresh_token : VARCHAR(2000)
-  provider_token_expiry : TIMESTAMP
+  * auth_provider : LOCAL | GOOGLE
+  provider_id : VARCHAR(255) <<unique>>
   created_date : TIMESTAMP
 }
 
 entity "user_roles" as roles {
   * user_id : BIGINT <<FK>>
-  * role : USER | ADMIN
+  role : USER | ADMIN
 }
 
 entity "task" as task {
   * id : BIGINT <<PK>>
   --
   * user_id : BIGINT <<FK>>
-  title : VARCHAR
-  completed : BOOLEAN
+  title : VARCHAR(255)
+  * completed : BOOLEAN
   priority : LOW | MEDIUM | HIGH
   start_time : TIMESTAMP
   end_time : TIMESTAMP
-  time_zone : VARCHAR
-  calendar_event_id : VARCHAR
+  time_zone : VARCHAR(255)
+  calendar_event_id : VARCHAR(255)
+}
+
+entity "oauth2_authorized_client" as client {
+  * client_registration_id : VARCHAR(100) <<PK>>
+  * principal_name : VARCHAR(255) <<PK, FK users.username>>
+  --
+  * access_token_type : VARCHAR(100)
+  * access_token_value : BYTEA
+  * access_token_issued_at : TIMESTAMP
+  * access_token_expires_at : TIMESTAMP
+  access_token_scopes : VARCHAR(1000)
+  refresh_token_value : BYTEA
+  refresh_token_issued_at : TIMESTAMP
+  * created_at : TIMESTAMP
 }
 
 users ||--o{ roles : has
 users ||--o{ task : owns
+users ||--o{ client : has tokens
 @enduml
