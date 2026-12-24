@@ -4,10 +4,20 @@ A full-stack task manager: a **Spring Boot 4 REST API** with session-based secur
 
 ![CI](https://github.com/todorovtodor/spring-react-task-planner/actions/workflows/ci.yml/badge.svg)
 
+![Task list with a 24-hour strip for each day](docs/tasks-light.png)
+
+<details>
+<summary>Dark theme and phone</summary>
+
+<img src="docs/tasks-dark.png" alt="The same list in the dark theme" width="640"> <img src="docs/tasks-phone.png" alt="The same list on a phone" width="220">
+
+</details>
+
 ## Features
 
 - Register / log in with e-mail + password (BCrypt) or **Sign in with Google**
 - Create, edit, complete and delete tasks with start/end time and time zone
+- Every day is drawn as a **24-hour strip**: tasks are blocks in the colour of their priority, overlapping tasks get their own lanes, a line marks the current time
 - Tasks with a start time are **synced to the user's Google Calendar** (create, update, delete) once Google is connected
 - **E-mail reminder** at 19:00 the evening before, in the task's own time zone; welcome e-mail on registration
 - Profile page (username, e-mail, change password, connect Google Calendar), light/dark theme
@@ -132,6 +142,8 @@ mvn test
 ```
 
 The suite has unit tests for the services and integration tests that boot the whole application on a real PostgreSQL with the real security filter chain. Testcontainers starts the database, so Docker must be running. Without Docker, set `TEST_DB_URL`, `TEST_DB_USERNAME` and `TEST_DB_PASSWORD` to an **empty throwaway database**: the tests delete all its rows.
+
+The frontend's date and day-strip logic has its own tests: `npm test` in `frontend/`.
 
 ## Project structure
 

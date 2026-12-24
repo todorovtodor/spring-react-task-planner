@@ -1,5 +1,13 @@
 import React, { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import AuthLayout from '../components/AuthLayout'
+
+const FIELDS = [
+  ['username', 'Username', 'text', 'username'],
+  ['email', 'Email', 'email', 'email'],
+  ['password', 'Password', 'password', 'new-password'],
+  ['confirmPassword', 'Confirm password', 'password', 'new-password']
+]
 
 export default function Register() {
   const navigate = useNavigate()
@@ -34,7 +42,7 @@ export default function Register() {
       })
 
       if (!res.ok) {
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
         throw new Error(data.message || 'Registration failed')
       }
 
@@ -47,61 +55,20 @@ export default function Register() {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <h1>Register</h1>
-        {error && <div className="error">{error}</div>}
-        
-        <form onSubmit={handleSubmit} className="auth-form">
-          <div className="form-group">
-            <label>Username</label>
-            <input
-              type="text"
-              name="username"
-              value={form.username}
-              onChange={handleChange}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label>Email</label>
-            <input
-              type="email"
-              name="email"
-              value={form.email}
-              onChange={handleChange}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label>Password</label>
-            <input
-              type="password"
-              name="password"
-              value={form.password}
-              onChange={handleChange}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label>Confirm Password</label>
-            <input
-              type="password"
-              name="confirmPassword"
-              value={form.confirmPassword}
-              onChange={handleChange}
-              required
-            />
-          </div>
-          <button type="submit" disabled={loading} className="btn btn-primary">
-            {loading ? 'Registering...' : 'Register'}
-          </button>
-        </form>
-
-        <p className="auth-link">
-          Already have an account? <Link to="/login">Login</Link>
-        </p>
-      </div>
-    </div>
+    <AuthLayout title="Create your account">
+      <form onSubmit={handleSubmit} className="stack">
+        {FIELDS.map(([name, label, type, autoComplete]) => (
+          <label key={name}>
+            {label}
+            <input type={type} name={name} autoComplete={autoComplete} value={form[name]} onChange={handleChange} required />
+          </label>
+        ))}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" disabled={loading} className="btn primary">
+          {loading ? 'Creating account...' : 'Create account'}
+        </button>
+      </form>
+      <p>Already have an account? <Link to="/login">Log in</Link></p>
+    </AuthLayout>
   )
 }

@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+const PROVIDERS = { LOCAL: 'Email and password', GOOGLE: 'Google' }
+const PASSWORD_FIELDS = [
+  ['oldPassword', 'Current password', 'current-password'],
+  ['newPassword', 'New password', 'new-password'],
+  ['confirmPassword', 'Confirm new password', 'new-password']
+]
+
 export default function Profile({ onUserUpdate }) {
   const navigate = useNavigate()
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [success, setSuccess] = useState('')
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({})
@@ -34,7 +43,9 @@ export default function Profile({ onUserUpdate }) {
     }
   }
 
-  async function handleUpdateProfile() {
+  async function handleUpdateProfile(e) {
+    e.preventDefault()
+    setSaving(true)
     try {
       const res = await fetch('/api/auth/profile', {
         method: 'PUT',
@@ -55,19 +66,30 @@ export default function Profile({ onUserUpdate }) {
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setSaving(false)
     }
   }
 
-  async function handleChangePassword() {
+  function closePasswordForm() {
+    setChangingPassword(false)
+    setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' })
+    setPasswordError('')
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault()
+    setPasswordError('')
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setError('New passwords do not match')
+      setPasswordError('New passwords do not match')
       return
     }
     if (passwordForm.newPassword.length < 6) {
-      setError('Password must be at least 6 characters')
+      setPasswordError('Password must be at least 6 characters')
       return
     }
 
+    setSaving(true)
     try {
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
@@ -78,7 +100,7 @@ export default function Profile({ onUserUpdate }) {
         })
       })
       if (!res.ok) {
-        const errData = await res.json()
+        const errData = await res.json().catch(() => ({}))
         throw new Error(errData.message || 'Failed to change password')
       }
       setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' })
@@ -86,106 +108,92 @@ export default function Profile({ onUserUpdate }) {
       setSuccess('Password changed successfully!')
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
-      setError(err.message)
+      setPasswordError(err.message)
+    } finally {
+      setSaving(false)
     }
   }
 
-  if (loading) return <div className="container">Loading profile...</div>
-  if (error && !user) return <div className="container"><div className="error">{error}</div><button className="btn btn-primary" onClick={() => navigate('/login')}>Back to Login</button></div>
+  if (loading) return <p className="note" role="status">Loading profile...</p>
+  if (error && !user) {
+    return (
+      <div className="stack narrow">
+        <p className="error" role="alert">{error}</p>
+        <button type="button" className="btn primary" onClick={() => navigate('/login')}>Back to login</button>
+      </div>
+    )
+  }
 
   return (
-    <div className="profile-page">
+    <div className="narrow">
       <h1>Profile</h1>
-      {error && <div className="error">{error}</div>}
-      {success && <div className="success">{success}</div>}
+      {success && <p className="success" role="status">{success}</p>}
 
-      <div className="profile-card">
-        {!editing ? (
-          <>
-            <div className="profile-info">
-              <h2>{user.username}</h2>
-              <p><strong>Email:</strong> {user.email}</p>
-              {user.authProvider && <p><strong>Auth Provider:</strong> {user.authProvider}</p>}
-            </div>
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button className="btn btn-primary" onClick={() => setEditing(true)}>Edit Profile</button>
-              {!user.googleConnected && (
-                <button className="btn btn-secondary" onClick={() => { window.location.href = '/oauth2/authorization/google' }}>
-                  Connect Google Calendar
-                </button>
-              )}
-              {user.authProvider === 'LOCAL' && (
-                <button className="btn btn-secondary" onClick={() => setChangingPassword(!changingPassword)}>
-                  {changingPassword ? 'Cancel' : 'Change Password'}
-                </button>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="profile-form">
-              <div className="form-group">
-                <label>Username</label>
-                <input
-                  type="text"
-                  value={form.username}
-                  onChange={e => setForm({...form, username: e.target.value})}
-                />
-              </div>
-              <div className="form-group">
-                <label>Email</label>
-                <input
-                  type="email"
-                  value={form.email}
-                  onChange={e => setForm({...form, email: e.target.value})}
-                />
-              </div>
-              <div className="form-actions">
-                <button className="btn btn-primary" onClick={handleUpdateProfile}>Save</button>
-                <button className="btn btn-secondary" onClick={() => { setEditing(false); setForm(user) }}>Cancel</button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+      {!editing ? (
+        <>
+          <dl>
+            <dt>Username</dt>
+            <dd>{user.username}</dd>
+            <dt>Email</dt>
+            <dd>{user.email}</dd>
+            {user.authProvider && (
+              <>
+                <dt>Sign-in method</dt>
+                <dd>{PROVIDERS[user.authProvider] || user.authProvider}</dd>
+              </>
+            )}
+          </dl>
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={() => setEditing(true)}>Edit profile</button>
+            {!user.googleConnected && (
+              <button type="button" className="btn" onClick={() => { window.location.href = '/oauth2/authorization/google' }}>
+                Connect Google Calendar
+              </button>
+            )}
+            {user.authProvider === 'LOCAL' && !changingPassword && (
+              <button type="button" className="btn" onClick={() => setChangingPassword(true)}>Change password</button>
+            )}
+          </div>
+        </>
+      ) : (
+        <form className="stack" onSubmit={handleUpdateProfile}>
+          <label>
+            Username
+            <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} required />
+          </label>
+          <label>
+            Email
+            <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required />
+          </label>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="actions">
+            <button type="submit" className="btn primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
+            <button type="button" className="btn" onClick={() => { setEditing(false); setForm(user); setError('') }}>Cancel</button>
+          </div>
+        </form>
+      )}
 
       {changingPassword && !editing && (
-        <div className="profile-card" style={{ marginTop: '20px' }}>
-          <h3>Change Password</h3>
-          <div className="profile-form">
-            <div className="form-group">
-              <label>Current Password</label>
+        <form className="stack" onSubmit={handleChangePassword}>
+          <h2>Change password</h2>
+          {PASSWORD_FIELDS.map(([name, label, autoComplete]) => (
+            <label key={name}>
+              {label}
               <input
                 type="password"
-                value={passwordForm.oldPassword}
-                onChange={e => setPasswordForm({...passwordForm, oldPassword: e.target.value})}
-                placeholder="Enter your current password"
+                autoComplete={autoComplete}
+                value={passwordForm[name]}
+                onChange={e => setPasswordForm({ ...passwordForm, [name]: e.target.value })}
+                required
               />
-            </div>
-            <div className="form-group">
-              <label>New Password</label>
-              <input
-                type="password"
-                value={passwordForm.newPassword}
-                onChange={e => setPasswordForm({...passwordForm, newPassword: e.target.value})}
-                placeholder="Enter new password"
-              />
-            </div>
-            <div className="form-group">
-              <label>Confirm New Password</label>
-              <input
-                type="password"
-                value={passwordForm.confirmPassword}
-                onChange={e => setPasswordForm({...passwordForm, confirmPassword: e.target.value})}
-                placeholder="Confirm new password"
-              />
-            </div>
-            <div className="form-actions">
-              <button className="btn btn-primary" onClick={handleChangePassword}>Change Password</button>
-              <button className="btn btn-secondary" onClick={() => { setChangingPassword(false); setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' }) }}>Cancel</button>
-            </div>
+            </label>
+          ))}
+          {passwordError && <p className="error" role="alert">{passwordError}</p>}
+          <div className="actions">
+            <button type="submit" className="btn primary" disabled={saving}>{saving ? 'Changing...' : 'Change password'}</button>
+            <button type="button" className="btn" onClick={closePasswordForm}>Cancel</button>
           </div>
-        </div>
+        </form>
       )}
     </div>
   )
