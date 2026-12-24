@@ -1,67 +1,40 @@
 package com.example.todoapp.service;
 
-import com.example.todoapp.model.Role;
 import com.example.todoapp.model.User;
-import com.example.todoapp.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
-import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
 import org.springframework.stereotype.Service;
 
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
+import java.util.stream.Collectors;
 
+/** Maps a Google login to a local user and makes the local username the principal name. */
 @Service
 public class CustomOidcUserService extends OidcUserService {
 
-    private static final Logger logger = LoggerFactory.getLogger(CustomOidcUserService.class);
     private final OAuth2UserService oAuth2UserService;
-    private final UserRepository userRepository;
 
-    public CustomOidcUserService(OAuth2UserService oAuth2UserService, UserRepository userRepository) {
+    public CustomOidcUserService(OAuth2UserService oAuth2UserService) {
         this.oAuth2UserService = oAuth2UserService;
-        this.userRepository = userRepository;
     }
 
     @Override
-    public OidcUser loadUser(OidcUserRequest userRequest) throws OAuth2AuthenticationException {
+    public OidcUser loadUser(OidcUserRequest userRequest) {
         OidcUser oidcUser = super.loadUser(userRequest);
-        try {
-            String registrationId = userRequest.getClientRegistration().getRegistrationId();
-            User user = oAuth2UserService.processOAuth2User(registrationId, oidcUser);
-            var accessToken = userRequest.getAccessToken();
-            if (accessToken != null) {
-                user.setProviderAccessToken(accessToken.getTokenValue());
-                user.setProviderTokenExpiry(accessToken.getExpiresAt());
-                userRepository.save(user);
-            }
-            logger.info("OIDC user processed, app username={}", user.getUsername());
+        User user = oAuth2UserService.processOAuth2User(
+                userRequest.getClientRegistration().getRegistrationId(), oidcUser);
 
-            Collection<GrantedAuthority> authorities = new HashSet<>();
-            for (Role role : user.getRoles()) {
-                authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
-            }
-
-            Map<String, Object> claims = new HashMap<>(oidcUser.getClaims());
-            claims.put("app_username", user.getUsername());
-
-            OidcUserInfo userInfo = new OidcUserInfo(claims);
-
-            OidcIdToken idToken = oidcUser.getIdToken();
-            return new DefaultOidcUser(authorities, idToken, userInfo, "app_username");
-        } catch (Exception e) {
-            logger.error("Error processing OIDC user", e);
-            throw e;
-        }
+        Map<String, Object> claims = new HashMap<>(oidcUser.getClaims());
+        claims.put("app_username", user.getUsername());
+        return new DefaultOidcUser(
+                user.getRoles().stream()
+                        .map(role -> new SimpleGrantedAuthority("ROLE_" + role.name()))
+                        .collect(Collectors.toSet()),
+                oidcUser.getIdToken(), new OidcUserInfo(claims), "app_username");
     }
 }

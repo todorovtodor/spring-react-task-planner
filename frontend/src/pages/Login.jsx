@@ -1,13 +1,18 @@
 import React, { useState } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 
+const GOOGLE_ERRORS = {
+  oauth2_failed: 'Google sign-in failed. Please try again.',
+  account_exists: 'An account with this e-mail already exists. Log in with your password, then connect Google from your profile.'
+}
+
 export default function Login({ onLoginSuccess }) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(
-    searchParams.get('error') === 'oauth2_failed' ? 'Google sign-in failed. Please try again.' : ''
+    GOOGLE_ERRORS[searchParams.get('error')] || ''
   )
   const [loading, setLoading] = useState(false)
 

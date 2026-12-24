@@ -3,81 +3,87 @@ package com.example.todoapp.service;
 import com.example.todoapp.model.Task;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/** E-mails each user the evening before: open tasks that start tomorrow, by the clock of the task's own time zone. */
 @Service
 public class ReminderService {
-    private final TaskRepository taskRepo;
+
+    private static final Logger logger = LoggerFactory.getLogger(ReminderService.class);
+    private static final int REMINDER_HOUR = 19;
+
+    private final TaskRepository tasks;
     private final JavaMailSender mailSender;
 
-    public ReminderService(TaskRepository taskRepo,
-                           Optional<JavaMailSender> mailSender) {
-        this.taskRepo = taskRepo;
-        this.mailSender = mailSender.orElse(null);
+    public ReminderService(TaskRepository tasks, JavaMailSender mailSender) {
+        this.tasks = tasks;
+        this.mailSender = mailSender;
     }
 
-    // Run daily at 19:00 server time to remind for tomorrow's tasks
-    @Scheduled(cron = "0 0 19 * * *") // every day at 19:00
+    /** Runs every hour, because 19:00 comes at a different moment in every time zone. */
+    @Scheduled(cron = "0 0 * * * *")
     @Transactional(readOnly = true)
-    public void scheduleReminders() {
-        reminderTransactional();
+    public void sendReminders() {
+        sendReminders(Instant.now());
     }
 
-    public void reminderTransactional() {
-        if (mailSender == null) {
-            return; 
-        }
-
-        LocalDateTime tomorrowStart = LocalDateTime.now().plusDays(1).withHour(0).withMinute(0).withSecond(0);
-        LocalDateTime tomorrowEnd = tomorrowStart.plusDays(1);
-        List<Task> tasks = taskRepo.findByStartTimeBetween(tomorrowStart, tomorrowEnd);
-        Map<User, List<Task>> tasksByUser = tasks.stream()
-                .filter(t -> t.getUser() != null)
-                .collect(Collectors.groupingBy(Task::getUser));
+    void sendReminders(Instant now) {
+        // "tomorrow" anywhere on Earth lies within these three UTC days; the exact check is isDueTomorrow
+        LocalDateTime from = now.atOffset(ZoneOffset.UTC).toLocalDate().atStartOfDay();
+        Map<User, List<Task>> tasksByUser =
+                tasks.findByCompletedFalseAndStartTimeGreaterThanEqualAndStartTimeLessThan(from, from.plusDays(3)).stream()
+                        .filter(task -> isDueTomorrow(task, now))
+                        .collect(Collectors.groupingBy(Task::getUser));
 
         tasksByUser.forEach((user, userTasks) -> {
             try {
-                StringBuilder body = new StringBuilder();
-                // Prefer username; fall back to email; last resort "there"
-                String displayName = Optional.ofNullable(user.getUsername())
-                    .filter(name -> !name.isBlank())
-                    .orElseGet(() -> Optional.ofNullable(user.getEmail()).orElse("there"));
-
-                body.append("Hello ")
-                    .append(displayName)
-                    .append("!\n\n")
-                        .append("You have ")
-                        .append(userTasks.size())
-                        .append(" task(s) due on ")
-                        .append(tomorrowStart.toLocalDate())
-                        .append(":\n");
-
-                userTasks.forEach(task -> body.append(" - ")
-                        .append(task.getTitle())
-                        .append(task.getStartTime() != null ? " at " + task.getStartTime().toLocalTime() : "")
-                        .append("\n"));
-
-                body.append("\n— To-Do App");
-
-                SimpleMailMessage msg = new SimpleMailMessage();
-                msg.setTo(user.getEmail());
-                msg.setSubject("Reminders: " + userTasks.size() + " task(s) due tomorrow");
-                msg.setText(body.toString());
-                mailSender.send(msg);
+                mailSender.send(reminder(user, userTasks));
             } catch (Exception e) {
-                System.err.println("Failed to send reminders for user " + user.getId() + ": " + e.getMessage());
+                logger.warn("Failed to send reminders for user {}: {}", user.getId(), e.getMessage());
             }
         });
+    }
+
+    private static boolean isDueTomorrow(Task task, Instant now) {
+        ZonedDateTime local = now.atZone(zoneOf(task));
+        return local.getHour() == REMINDER_HOUR
+                && task.getStartTime().toLocalDate().equals(local.toLocalDate().plusDays(1));
+    }
+
+    private static ZoneId zoneOf(Task task) {
+        try {
+            return ZoneId.of(task.getTimeZone());
+        } catch (DateTimeException | NullPointerException e) {
+            return ZoneOffset.UTC; // rows saved before time zones were validated
+        }
+    }
+
+    private static SimpleMailMessage reminder(User user, List<Task> userTasks) {
+        String lines = userTasks.stream()
+                .map(task -> " - " + task.getTitle() + " at " + task.getStartTime().toLocalTime() + "\n")
+                .collect(Collectors.joining());
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(user.getEmail());
+        message.setSubject("Reminders: " + userTasks.size() + " task(s) due tomorrow");
+        message.setText("Hello " + user.getUsername() + "!\n\nYou have " + userTasks.size() + " task(s) due on "
+                + userTasks.get(0).getStartTime().toLocalDate() + ":\n" + lines + "\n— To-Do App");
+        return message;
     }
 }

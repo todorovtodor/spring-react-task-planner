@@ -35,7 +35,7 @@ public class UserService {
         if (userRepo.findByUsername(username).isPresent()) {
             throw new IllegalArgumentException("Username already exists: " + username);
         }
-        if (userRepo.findByEmail(email).isPresent()) {
+        if (userRepo.findByEmailIgnoreCase(email).isPresent()) {
             throw new IllegalArgumentException("Email already registered: " + email);
         }
         User u = new User();
@@ -64,23 +64,6 @@ public class UserService {
         return saved;
     }
 
-    public User updateProfile(Long userId, String newEmail, String newRawPassword) {
-        User u = userRepo.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + userId));
-        u.setEmail(newEmail);
-        if (newRawPassword != null && !newRawPassword.isBlank()) {
-            u.setPassword(passwordEncoder.encode(newRawPassword));
-        }
-        return userRepo.save(u);
-    }
-
-    public User updateTheme(Long userId, Theme theme) {
-        User u = userRepo.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + userId));
-        u.setTheme(theme);
-        return userRepo.save(u);
-    }
-
     /** For the logged-in user: a session whose user no longer exists is treated as unauthenticated (401). */
     public User getByUsername(String username) {
         return userRepo.findByUsername(username)
@@ -92,7 +75,7 @@ public class UserService {
     }
 
     public Optional<User> findByEmail(String email) {
-        return userRepo.findByEmail(email);
+        return userRepo.findByEmailIgnoreCase(email);
     }
 
     public boolean verifyPassword(User user, String rawPassword) {

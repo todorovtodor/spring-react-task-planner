@@ -2,98 +2,81 @@ package com.example.todoapp.service;
 
 import com.example.todoapp.model.AuthProvider;
 import com.example.todoapp.model.Role;
-import com.example.todoapp.model.Theme;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 
-import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
+/** Decides which local account an external identity belongs to. */
 @Service
 public class OAuth2UserService {
-    private static final Logger logger = LoggerFactory.getLogger(OAuth2UserService.class);
-    private final UserRepository userRepository;
 
-    public OAuth2UserService(UserRepository userRepository) {
-        this.userRepository = userRepository;
+    public static final String ACCOUNT_EXISTS = "account_exists";
+
+    private final UserRepository users;
+
+    public OAuth2UserService(UserRepository users) {
+        this.users = users;
     }
 
-    public User processOAuth2User(String provider, OAuth2User oAuth2User) {
-        logger.info("Processing OAuth2 user for provider: {}", provider);
-        Map<String, Object> attributes = oAuth2User.getAttributes();
-        logger.debug("OAuth2 attributes: {}", attributes.keySet());
-        
-        String email = null;
-        String name = null;
-        String providerId = null;
-
-        if ("facebook".equalsIgnoreCase(provider)) {
-            providerId = (String) attributes.get("id");
-            email = (String) attributes.get("email");
-            name = (String) attributes.get("name");
-        } else if ("google".equalsIgnoreCase(provider)) {
-            providerId = (String) attributes.get("sub");
-            email = (String) attributes.get("email");
-            name = (String) attributes.get("name");
-            logger.info("Google OAuth2 - email: {}, providerId: {}", email, providerId);
+    /**
+     * The provider's id is the identity; the e-mail alone never opens an existing account. Local e-mails are not
+     * verified, so somebody could register a victim's address and wait for them to arrive through Google.
+     * An existing account is linked only from inside its own session.
+     */
+    public User processOAuth2User(String provider, OAuth2User identity) {
+        String providerId = identity.getAttribute("sub");
+        String email = identity.getAttribute("email");
+        if (email == null || email.isBlank()) {
+            throw new OAuth2AuthenticationException(new OAuth2Error("missing_email"), "Email not available from " + provider);
         }
 
-        if (email == null || email.isEmpty()) {
-            logger.error("Email not available from provider: {}", provider);
-            throw new IllegalArgumentException("Email not available from " + provider);
+        Optional<User> known = users.findByProviderId(providerId);
+        if (known.isPresent()) {
+            return known.get();
         }
 
-        var existingUser = userRepository.findByEmail(email);
-        if (existingUser.isPresent()) {
-            logger.info("User already exists with email: {}", email);
-            User user = existingUser.get();
-            if (user.getProviderId() == null) {
-                user.setProviderId(providerId);
-                user.setAuthProvider(AuthProvider.valueOf(provider.toUpperCase()));
-                user = userRepository.save(user);
-                logger.info("Updated existing user with OAuth2 provider info");
-            }
-            return user;
+        Optional<User> loggedIn = loggedInUser().filter(user -> user.getProviderId() == null);
+        if (loggedIn.isPresent()) {
+            User user = loggedIn.get();
+            user.setProviderId(providerId);
+            return users.save(user);
         }
 
-        var userByProvider = userRepository.findByAuthProviderAndProviderId(
-                AuthProvider.valueOf(provider.toUpperCase()),
-                providerId
-        );
-        if (userByProvider.isPresent()) {
-            logger.info("User found by provider and providerId");
-            return userByProvider.get();
+        if (users.findByEmailIgnoreCase(email).isPresent()) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(ACCOUNT_EXISTS), "E-mail belongs to another account");
         }
 
-        logger.info("Creating new user with email: {}", email);
-        User newUser = new User();
-        newUser.setEmail(email);
+        User user = new User();
+        user.setEmail(email);
+        user.setUsername(freeUsername(email.split("@")[0]));
+        user.setAuthProvider(AuthProvider.valueOf(provider.toUpperCase()));
+        user.setProviderId(providerId);
+        user.setRoles(Set.of(Role.USER));
+        return users.save(user);
+    }
 
-        String rawLocal = email.split("@")[0];
-        String baseUsername = rawLocal;
-        if (!"google".equalsIgnoreCase(provider)) {
-            baseUsername = rawLocal + "_" + provider;
+    private Optional<User> loggedInUser() {
+        Authentication current = SecurityContextHolder.getContext().getAuthentication();
+        if (current == null || current instanceof AnonymousAuthenticationToken) {
+            return Optional.empty();
         }
-        String username = baseUsername;
-        int counter = 1;
-        while (userRepository.findByUsername(username).isPresent()) {
-            username = baseUsername + "_" + counter;
-            counter++;
-        }
-        newUser.setUsername(username);
-        
-        newUser.setAuthProvider(AuthProvider.valueOf(provider.toUpperCase()));
-        newUser.setProviderId(providerId);
-        newUser.setRoles(Set.of(Role.USER));
-        newUser.setTheme(Theme.LIGHT);
-        newUser.setPassword(null);
+        return users.findByUsername(current.getName());
+    }
 
-        User savedUser = userRepository.save(newUser);
-        logger.info("New OAuth2 user created with username: {}", username);
-        return savedUser;
+    private String freeUsername(String base) {
+        String username = base;
+        for (int i = 1; users.findByUsername(username).isPresent(); i++) {
+            username = base + "_" + i;
+        }
+        return username;
     }
 }

@@ -1,82 +1,125 @@
 package com.example.todoapp.service;
 
+import com.example.todoapp.model.Role;
 import com.example.todoapp.model.Task;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
+import com.example.todoapp.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
-@ExtendWith(MockitoExtension.class)
+/** Runs the real query; only the mail server is replaced. */
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
 class ReminderServiceTest {
 
-    @Mock
-    private TaskRepository taskRepo;
+    /** 19:00 in Sofia (UTC+2 in winter), 17:00 in UTC, 02:00 of the next day in Tokyo. */
+    private static final Instant EVENING_IN_SOFIA = Instant.parse("2030-01-10T17:00:00Z");
+    private static final String SOFIA = "Europe/Sofia";
 
-    @Mock
-    private JavaMailSender mailSender;
+    @Autowired ReminderService service;
+    @Autowired TaskRepository tasks;
+    @Autowired UserRepository users;
+    @MockitoBean JavaMailSender mailSender;
 
-    private ReminderService reminderService;
-
-    @Captor
-    private ArgumentCaptor<SimpleMailMessage> messageCaptor;
-
-    private User user;
-    private Task task;
+    private User alice;
 
     @BeforeEach
     void setUp() {
-        reminderService = new ReminderService(taskRepo, Optional.of(mailSender));
-        user = new User();
-        user.setId(1L);
-        user.setEmail("test@example.com");
-        task = new Task();
-        task.setId(10L);
-        task.setTitle("Test Task");
-        task.setUser(user);
+        tasks.deleteAll();
+        users.deleteAll();
+        users.flush(); // inside the test's transaction the deletes would otherwise run after the insert below
+        alice = user("alice");
     }
 
     @Test
-    void sendDueDateReminders_NoTasks_NoMailSent() {
-        when(taskRepo.findByStartTimeBetween(any(), any())).thenReturn(Collections.emptyList());
+    void remindsOfEveryTaskThatStartsTomorrowInOneMail() {
+        task(alice, "midnight", "2030-01-11T00:00", SOFIA);
+        task(alice, "late", "2030-01-11T23:59", SOFIA);
+        task(alice, "today", "2030-01-10T23:59", SOFIA);
+        task(alice, "day after", "2030-01-12T00:00", SOFIA);
 
-        reminderService.reminderTransactional();
-
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        assertThat(mailsSentAt(EVENING_IN_SOFIA)).singleElement().satisfies(mail -> {
+            assertThat(mail.getTo()).containsExactly("alice@example.com");
+            assertThat(mail.getSubject()).isEqualTo("Reminders: 2 task(s) due tomorrow");
+            assertThat(mail.getText()).contains("midnight at 00:00", "late at 23:59").doesNotContain("today", "day after");
+        });
     }
 
     @Test
-    void sendDueDateReminders_TasksExist_GroupedPerUser() {
-        Task task2 = new Task();
-        task2.setId(11L);
-        task2.setTitle("Another Task");
-        task2.setUser(user);
-        task2.setStartTime(LocalDateTime.now().plusDays(1).withHour(9));
+    void completedTasksAreNotReminded() {
+        task(alice, "done", "2030-01-11T10:00", SOFIA).setCompleted(true);
 
-        when(taskRepo.findByStartTimeBetween(any(), any())).thenReturn(List.of(task, task2));
+        assertThat(mailsSentAt(EVENING_IN_SOFIA)).isEmpty();
+    }
 
-        reminderService.reminderTransactional();
+    @Test
+    void eachTaskIsRemindedAtSevenInTheEveningOfItsOwnTimeZone() {
+        task(alice, "tokyo", "2030-01-11T10:00", "Asia/Tokyo");
 
-        verify(mailSender, times(1)).send(messageCaptor.capture());
-        SimpleMailMessage sent = messageCaptor.getValue();
-        assertThat(sent.getTo()).containsExactly("test@example.com");
-        assertThat(sent.getSubject()).contains("Reminders: 2 task(s) due tomorrow");
-        assertThat(sent.getText()).contains("Test Task");
-        assertThat(sent.getText()).contains("Another Task");
-        assertThat(sent.getText()).contains("— To-Do App");
+        assertThat(mailsSentAt(EVENING_IN_SOFIA)).isEmpty();
+        assertThat(mailsSentAt(Instant.parse("2030-01-10T10:00:00Z"))).hasSize(1);
+    }
+
+    @Test
+    void aTaskWithAnUnusableTimeZoneFallsBackToUtc() {
+        task(alice, "old row", "2030-01-11T10:00", "Mars/Base");
+        task(alice, "older row", "2030-01-11T11:00", null);
+
+        assertThat(mailsSentAt(Instant.parse("2030-01-10T19:00:00Z"))).hasSize(1);
+    }
+
+    @Test
+    void oneFailingMailDoesNotStopTheOthers() {
+        task(alice, "a", "2030-01-11T10:00", SOFIA);
+        task(user("bob"), "b", "2030-01-11T10:00", SOFIA);
+        doThrow(new MailSendException("down")).when(mailSender).send(any(SimpleMailMessage.class));
+
+        assertThat(mailsSentAt(EVENING_IN_SOFIA)).hasSize(2);
+    }
+
+    private List<SimpleMailMessage> mailsSentAt(Instant now) {
+        service.sendReminders(now);
+        ArgumentCaptor<SimpleMailMessage> mails = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender, atLeast(0)).send(mails.capture());
+        return mails.getAllValues();
+    }
+
+    private User user(String name) {
+        User u = new User();
+        u.setUsername(name);
+        u.setEmail(name + "@example.com");
+        u.setRoles(Set.of(Role.USER));
+        return users.save(u);
+    }
+
+    private Task task(User owner, String title, String start, String zone) {
+        Task t = new Task();
+        t.setUser(owner);
+        t.setTitle(title);
+        t.setStartTime(LocalDateTime.parse(start));
+        t.setTimeZone(zone);
+        return tasks.save(t);
     }
 }

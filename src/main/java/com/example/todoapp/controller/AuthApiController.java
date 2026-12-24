@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -43,17 +44,10 @@ public class AuthApiController {
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
-        try {
-            User user = userService.register(request.getUsername(), request.getPassword(), request.getEmail());
-            Map<String, Object> body = userBody(user);
-            body.put("message", "Registration successful");
-            return ResponseEntity.status(HttpStatus.CREATED).body(body);
-        } catch (IllegalArgumentException e) {
-            return error(HttpStatus.BAD_REQUEST, e.getMessage());
-        } catch (Exception e) {
-            logger.error("Registration failed", e);
-            return error(HttpStatus.INTERNAL_SERVER_ERROR, "Registration failed");
-        }
+        User user = userService.register(request.getUsername(), request.getPassword(), request.getEmail());
+        Map<String, Object> body = userBody(user);
+        body.put("message", "Registration successful");
+        return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
     @PostMapping("/login")
@@ -61,7 +55,7 @@ public class AuthApiController {
                                    HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         try {
             User user = userService.findByEmail(request.getEmail())
-                    .orElseThrow(() -> new IllegalArgumentException("Unknown e-mail"));
+                    .orElseThrow(() -> new BadCredentialsException("Unknown e-mail"));
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(user.getUsername(), request.getPassword()));
 
@@ -74,7 +68,7 @@ public class AuthApiController {
             Map<String, Object> body = userBody(user);
             body.put("message", "Login successful");
             return ResponseEntity.ok(body);
-        } catch (IllegalArgumentException | AuthenticationException e) {
+        } catch (AuthenticationException e) {
             // same answer for unknown e-mail and wrong password: do not reveal which accounts exist
             logger.info("Failed login attempt");
             return error(HttpStatus.UNAUTHORIZED, "Invalid email or password");
@@ -106,7 +100,7 @@ public class AuthApiController {
         if (usernameChanged && userService.findByUsername(newUsername).isPresent()) {
             return error(HttpStatus.CONFLICT, "Username already exists");
         }
-        if (emailChanged && userService.findByEmail(newEmail).isPresent()) {
+        if (emailChanged && userService.findByEmail(newEmail).filter(other -> !other.getId().equals(user.getId())).isPresent()) {
             return error(HttpStatus.CONFLICT, "Email already registered");
         }
 
@@ -154,6 +148,7 @@ public class AuthApiController {
         body.put("username", user.getUsername());
         body.put("email", user.getEmail());
         body.put("authProvider", user.getAuthProvider().name());
+        body.put("googleConnected", user.getProviderId() != null);
         body.put("createdDate", user.getCreatedDate());
         return body;
     }

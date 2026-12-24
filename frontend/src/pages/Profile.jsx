@@ -109,6 +109,11 @@ export default function Profile({ onUserUpdate }) {
             </div>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button className="btn btn-primary" onClick={() => setEditing(true)}>Edit Profile</button>
+              {!user.googleConnected && (
+                <button className="btn btn-secondary" onClick={() => { window.location.href = '/oauth2/authorization/google' }}>
+                  Connect Google Calendar
+                </button>
+              )}
               {user.authProvider === 'LOCAL' && (
                 <button className="btn btn-secondary" onClick={() => setChangingPassword(!changingPassword)}>
                   {changingPassword ? 'Cancel' : 'Change Password'}

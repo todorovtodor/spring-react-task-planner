@@ -6,6 +6,7 @@ import com.example.todoapp.model.Priority;
 import com.example.todoapp.model.Task;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
@@ -60,7 +61,10 @@ public class TaskService {
     public TaskDto update(User user, Long id, TaskDto dto) {
         Task existing = findOwned(user, id);
 
+        String timeZone = dto.getTimeZone() == null || dto.getTimeZone().isBlank()
+                ? existing.getTimeZone() : dto.getTimeZone();
         boolean calendarRelevantChange = !Objects.equals(existing.getTitle(), dto.getTitle())
+                || !Objects.equals(existing.getTimeZone(), timeZone)
                 || !Objects.equals(existing.getStartTime(), dto.getStartTime())
                 || !Objects.equals(existing.getEndTime(), dto.getEndTime());
 
@@ -68,13 +72,14 @@ public class TaskService {
         existing.setCompleted(dto.isCompleted());
         existing.setStartTime(dto.getStartTime());
         existing.setEndTime(dto.getEndTime());
+        existing.setTimeZone(timeZone);
         if (dto.getPriority() != null) {
             existing.setPriority(dto.getPriority());
         }
         Task saved = repo.save(existing);
 
-        if (calendarRelevantChange && saved.getCalendarEventId() != null && saved.getStartTime() != null) {
-            syncCalendar("update", () -> calendarService.updateEventForTask(user, saved));
+        if (calendarRelevantChange) {
+            syncCalendar("update", () -> updateCalendar(user, saved));
         }
         return mapper.toDto(saved);
     }
@@ -89,7 +94,18 @@ public class TaskService {
     private Task findOwned(User user, Long id) {
         return repo.findById(id)
                 .filter(t -> t.getUser().getId().equals(user.getId()))
-                .orElseThrow(() -> new IllegalArgumentException("Task not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Task not found: " + id));
+    }
+
+    private void updateCalendar(User user, Task task) {
+        if (task.getCalendarEventId() == null) {
+            calendarService.createEventForTask(user, task);
+        } else if (task.getStartTime() == null) {
+            calendarService.deleteEventForTask(user, task);
+            task.setCalendarEventId(null);
+        } else {
+            calendarService.updateEventForTask(user, task);
+        }
     }
 
     private void syncCalendar(String action, Runnable call) {

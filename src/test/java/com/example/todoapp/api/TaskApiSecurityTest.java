@@ -5,12 +5,12 @@ import com.example.todoapp.model.Task;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
 import com.example.todoapp.repository.UserRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Full-stack tests (real security filter chain, H2 database): users must only reach their own data. */
+/** Full-stack tests (real security filter chain, PostgreSQL): users must only reach their own data. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -63,6 +63,13 @@ class TaskApiSecurityTest {
         mvc.perform(post("/api/tasks").contentType(MediaType.APPLICATION_JSON).content(TASK_JSON.formatted("x")))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void googleLoginAsksForARefreshToken() throws Exception {
+        assertThat(mvc.perform(get("/oauth2/authorization/google")).andReturn().getResponse().getRedirectedUrl())
+                .startsWith("https://accounts.google.com/")
+                .contains("access_type=offline", "prompt=consent", "client_id=test-client-id", "state=");
     }
 
     @Test

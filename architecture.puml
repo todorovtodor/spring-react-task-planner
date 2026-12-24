@@ -4,7 +4,7 @@ title TodoApp - architecture
 
 actor User
 
-package "Frontend (React + Vite, :5173)" {
+package "Frontend (React, :5173, nginx or Vite)" {
   [Pages: Login, Register, TaskList, Profile, Settings] as SPA
 }
 
@@ -22,8 +22,9 @@ package "Backend (Spring Boot, :8080)" {
     [UserService] as UserS
     [TaskService] as TaskS
     [GoogleCalendarService] as CalS
-    [ReminderService\n(cron 19:00)] as RemS
-    [OAuth2 user services\n(OIDC / OAuth2)] as OAuthS
+    [ReminderService\n(hourly)] as RemS
+    [Google login services\n(CustomOidcUserService,\nOAuth2UserService)] as OAuthS
+    [OAuth2AuthorizedClientManager\n/ JdbcOAuth2AuthorizedClientService] as TokenS
   }
   package "Repository" {
     [UserRepository] as UserR
@@ -31,12 +32,12 @@ package "Backend (Spring Boot, :8080)" {
   }
 }
 
-database "PostgreSQL" as DB
+database "PostgreSQL\n(schema by Flyway)" as DB
 cloud "Google\n(OAuth2, Calendar API)" as Google
 cloud "SMTP" as Smtp
 
 User --> SPA
-SPA --> Sec : "/api, /oauth2\n(JSESSIONID cookie)"
+SPA --> Sec : "/api, /oauth2, /login/oauth2\n(JSESSIONID cookie)"
 Sec --> AuthC
 Sec --> TaskC
 Sec --> SetC
@@ -54,6 +55,10 @@ UserS --> Smtp : welcome e-mail
 RemS --> TaskR
 RemS --> Smtp : reminders
 CalS --> Google
+CalS --> TokenS : access token
+TokenS --> Google : refresh
+TokenS --> DB : oauth2_authorized_client
+Sec ..> TokenS : saves tokens at login
 Sec ..> Google : authorization code flow
 
 UserR --> DB
