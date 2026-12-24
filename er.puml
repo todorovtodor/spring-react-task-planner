@@ -1,7 +1,7 @@
 @startuml
 hide circle
 skinparam linetype ortho
-title TodoApp - data model
+title Task Planner - data model
 
 entity "users" as users {
   * id : BIGINT <<PK>>

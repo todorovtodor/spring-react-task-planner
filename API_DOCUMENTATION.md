@@ -1,4 +1,4 @@
-# TodoApp API Documentation
+# Task Planner API Documentation
 
 Base URL (development): `http://localhost:8080`. The frontend on `http://localhost:5173` (Vite dev server, or nginx under Docker Compose) proxies `/api`, `/oauth2` and `/login/oauth2` to it, so the browser uses a single origin.
 

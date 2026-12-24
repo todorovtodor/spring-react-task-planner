@@ -1,6 +1,6 @@
 @startuml
 skinparam componentStyle rectangle
-title TodoApp - architecture
+title Task Planner - architecture
 
 actor User
 

@@ -1,6 +1,6 @@
-# TodoApp
+# Task Planner
 
-A full-stack task manager: a **Spring Boot 4 REST API** with session-based security, **Google sign-in (OAuth2/OIDC)** and **Google Calendar sync**, plus a **React (Vite)** single-page frontend. Course project (Java).
+A full-stack task manager: a **Spring Boot 4 REST API** with session-based security, **Google sign-in (OAuth2/OIDC)** and **Google Calendar sync**, plus a **React (Vite)** single-page frontend.
 
 ![CI](https://github.com/todorovtodor/spring-react-task-planner/actions/workflows/ci.yml/badge.svg)
 
@@ -61,7 +61,7 @@ Layers: **controller** (HTTP, validation, DTOs) → **service** (business rules,
 - A Google login never takes over an existing account by e-mail; Google is connected to it only from its own session.
 - Login ignores e-mail case and its errors are generic ("Invalid email or password"); the session id is rotated on login.
 - Secrets (DB password, Google client secret, SMTP password) come from environment variables, see [.env.example](.env.example).
-- Integration tests ([TaskApiSecurityTest](src/test/java/com/example/todoapp/api/TaskApiSecurityTest.java)) check that user A cannot read, change or delete user B's tasks.
+- Integration tests ([TaskApiSecurityTest](src/test/java/io/github/todorovtodor/taskplanner/api/TaskApiSecurityTest.java)) check that user A cannot read, change or delete user B's tasks.
 
 See [AUTHENTICATION.md](AUTHENTICATION.md) for the login flows.
 
@@ -148,7 +148,7 @@ The frontend's date and day-strip logic has its own tests: `npm test` in `fronte
 ## Project structure
 
 ```
-src/main/java/com/example/todoapp
+src/main/java/io/github/todorovtodor/taskplanner
 ├── config/       SecurityConfig, OAuth2ClientConfig, OpenAPIConfig
 ├── controller/   AuthApiController, TaskAPIController, SettingsController, ApiExceptionHandler
 ├── service/      UserService, TaskService, GoogleCalendarService, ReminderService, Google login services

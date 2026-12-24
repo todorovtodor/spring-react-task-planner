@@ -1,5 +1,5 @@
 @startuml
-title TodoApp - use cases
+title Task Planner - use cases
 
 skinparam usecase {
   BackgroundColor<<Unauth>> PaleGoldenrod

@@ -1,4 +1,4 @@
-# TodoApp Backend Documentation
+# Task Planner Backend Documentation
 
 Spring Boot 4.2 REST API (Java 17). Endpoint reference: [API_DOCUMENTATION.md](API_DOCUMENTATION.md). Login flows: [AUTHENTICATION.md](AUTHENTICATION.md). Setup: [README.md](README.md).
 
@@ -35,8 +35,8 @@ Patterns: layered architecture, repository pattern, DTO + MapStruct mapper, cons
 ## Project structure
 
 ```
-src/main/java/com/example/todoapp
-├── TodoappApplication.java
+src/main/java/io/github/todorovtodor/taskplanner
+├── TaskPlannerApplication.java
 ├── config/
 │   ├── SecurityConfig.java                     filter chain, CORS, OAuth2 login, logout
 │   ├── OAuth2ClientConfig.java                 token storage and refresh
@@ -117,7 +117,7 @@ Configured in `SecurityConfig`:
 | CSRF | Disabled on purpose: SameSite=Lax cookie plus JSON-only mutating endpoints (which need a CORS preflight). Re-enable if form posts or `SameSite=None` are introduced. |
 | Secrets | From environment variables only (see `.env.example`). |
 
-Regression tests: `src/test/java/com/example/todoapp/api/TaskApiSecurityTest.java`.
+Regression tests: `src/test/java/io/github/todorovtodor/taskplanner/api/TaskApiSecurityTest.java`.
 
 ## Services
 
