@@ -49,6 +49,7 @@ class ReminderServiceTest {
     void setUp() {
         tasks.deleteAll();
         users.deleteAll();
+        users.flush(); // inside the test's transaction the deletes would otherwise run after the insert below
         alice = user("alice");
     }
 
