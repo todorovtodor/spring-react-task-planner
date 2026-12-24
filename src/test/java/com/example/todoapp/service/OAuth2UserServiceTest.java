@@ -2,209 +2,130 @@ package com.example.todoapp.service;
 
 import com.example.todoapp.model.AuthProvider;
 import com.example.todoapp.model.Role;
-import com.example.todoapp.model.Theme;
 import com.example.todoapp.model.User;
+import com.example.todoapp.repository.TaskRepository;
 import com.example.todoapp.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.test.context.ActiveProfiles;
 
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@ExtendWith(MockitoExtension.class)
+/** Which local account a Google identity ends up in, against the real database. */
+@SpringBootTest
+@ActiveProfiles("test")
 class OAuth2UserServiceTest {
 
-    @Mock
-    private UserRepository userRepo;
-
-    @Mock
-    private OAuth2User oAuth2User;
-
-    @InjectMocks
-    private OAuth2UserService service;
+    @Autowired OAuth2UserService service;
+    @Autowired UserRepository users;
+    @Autowired TaskRepository tasks;
 
     @BeforeEach
-    void setUp() {
-        // Default Google OAuth2 attributes
-        Map<String, Object> googleAttrs = Map.of(
-                "sub", "123456789",
-                "email", "test@gmail.com",
-                "name", "Test User"
-        );
-        when(oAuth2User.getAttributes()).thenReturn(googleAttrs);
+    void clean() {
+        tasks.deleteAll();
+        users.deleteAll();
+    }
+
+    @AfterEach
+    void logOut() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
-    void processOAuth2User_Google_CreatesNewUser() {
-        // Arrange
-        when(userRepo.findByEmail("test@gmail.com")).thenReturn(Optional.empty());
-        when(userRepo.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, "123456789"))
-                .thenReturn(Optional.empty());
-        when(userRepo.findByUsername("test")).thenReturn(Optional.empty());
-        when(userRepo.save(any(User.class))).thenAnswer(invocation -> {
-            User u = invocation.getArgument(0);
-            u.setId(100L);
-            return u;
-        });
+    void firstGoogleLoginCreatesAUserWithoutPassword() {
+        User created = service.processOAuth2User("google", google("sub-1", "test@gmail.com"));
 
-        // Act
-        User result = service.processOAuth2User("google", oAuth2User);
-
-        // Assert
-        assertThat(result.getId()).isEqualTo(100L);
-        assertThat(result.getEmail()).isEqualTo("test@gmail.com");
-        assertThat(result.getUsername()).isEqualTo("test");
-        assertThat(result.getAuthProvider()).isEqualTo(AuthProvider.GOOGLE);
-        assertThat(result.getProviderId()).isEqualTo("123456789");
-        assertThat(result.getRoles()).containsExactly(Role.USER);
-        assertThat(result.getTheme()).isEqualTo(Theme.LIGHT);
-        assertThat(result.getPassword()).isNull();
-
-        verify(userRepo).save(any(User.class));
+        assertThat(created.getUsername()).isEqualTo("test");
+        assertThat(created.getAuthProvider()).isEqualTo(AuthProvider.GOOGLE);
+        assertThat(created.getProviderId()).isEqualTo("sub-1");
+        assertThat(created.getRoles()).containsExactly(Role.USER);
+        assertThat(created.getPassword()).isNull();
     }
 
     @Test
-    void processOAuth2User_Google_ReturnsExistingUserByEmail() {
-        // Arrange
-        User existing = new User();
-        existing.setId(50L);
-        existing.setEmail("test@gmail.com");
-        existing.setUsername("existinguser");
-        existing.setAuthProvider(AuthProvider.LOCAL);
-        existing.setPassword("hashedPassword");
+    void takenUsernameGetsASuffix() {
+        localUser("test", "someone@example.com");
 
-        when(userRepo.findByEmail("test@gmail.com")).thenReturn(Optional.of(existing));
-        when(userRepo.save(any(User.class))).thenReturn(existing);
-
-        // Act
-        User result = service.processOAuth2User("google", oAuth2User);
-
-        // Assert
-        assertThat(result.getId()).isEqualTo(50L);
-        assertThat(result.getEmail()).isEqualTo("test@gmail.com");
-        assertThat(result.getAuthProvider()).isEqualTo(AuthProvider.GOOGLE);
-        assertThat(result.getProviderId()).isEqualTo("123456789");
-
-        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
-        verify(userRepo).save(captor.capture());
-        User saved = captor.getValue();
-        assertThat(saved.getProviderId()).isEqualTo("123456789");
-        assertThat(saved.getAuthProvider()).isEqualTo(AuthProvider.GOOGLE);
+        assertThat(service.processOAuth2User("google", google("sub-1", "test@gmail.com")).getUsername())
+                .isEqualTo("test_1");
     }
 
     @Test
-    void processOAuth2User_Google_ReturnsExistingUserByProviderId() {
-        // Arrange
-        User existing = new User();
-        existing.setId(75L);
-        existing.setEmail("test@gmail.com");
-        existing.setUsername("oauth2user");
-        existing.setAuthProvider(AuthProvider.GOOGLE);
-        existing.setProviderId("123456789");
+    void returningGoogleUserIsRecognisedByIdEvenAfterChangingTheEmail() {
+        User first = service.processOAuth2User("google", google("sub-1", "test@gmail.com"));
+        first.setEmail("changed@example.com");
+        users.save(first);
 
-        when(userRepo.findByEmail("test@gmail.com")).thenReturn(Optional.empty());
-        when(userRepo.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, "123456789"))
-                .thenReturn(Optional.of(existing));
+        assertThat(service.processOAuth2User("google", google("sub-1", "test@gmail.com")).getId())
+                .isEqualTo(first.getId());
+    }
 
-        // Act
-        User result = service.processOAuth2User("google", oAuth2User);
+    /** Local e-mails are not verified, so whoever registered this one may not own it. */
+    @Test
+    void googleLoginDoesNotTakeOverALocalAccountWithTheSameEmail() {
+        User squatter = localUser("attacker", "victim@gmail.com");
 
-        // Assert
-        assertThat(result.getId()).isEqualTo(75L);
-        assertThat(result.getEmail()).isEqualTo("test@gmail.com");
-        verify(userRepo, never()).save(any());
+        assertRefused(google("sub-victim", "Victim@gmail.com"));
+        assertThat(users.findById(squatter.getId()).orElseThrow().getProviderId()).isNull();
     }
 
     @Test
-    void processOAuth2User_Google_HandlesUsernameTaken() {
-        // Arrange
-        when(userRepo.findByEmail("test@gmail.com")).thenReturn(Optional.empty());
-        when(userRepo.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, "123456789"))
-                .thenReturn(Optional.empty());
-        when(userRepo.findByUsername("test")).thenReturn(Optional.of(new User()));
-        when(userRepo.findByUsername("test_1")).thenReturn(Optional.empty());
-        when(userRepo.save(any(User.class))).thenAnswer(invocation -> {
-            User u = invocation.getArgument(0);
-            u.setId(200L);
-            return u;
-        });
+    void googleLoginDoesNotEnterAnotherGoogleUsersAccountWithTheSameEmail() {
+        User attacker = service.processOAuth2User("google", google("sub-attacker", "attacker@gmail.com"));
+        attacker.setEmail("victim@gmail.com");
+        users.save(attacker);
 
-        // Act
-        User result = service.processOAuth2User("google", oAuth2User);
-
-        // Assert
-        assertThat(result.getUsername()).isEqualTo("test_1");
-        verify(userRepo).findByUsername("test");
-        verify(userRepo).findByUsername("test_1");
+        assertRefused(google("sub-victim", "victim@gmail.com"));
     }
 
     @Test
-    void processOAuth2User_Facebook_CreatesNewUser() {
-        // Arrange
-        Map<String, Object> fbAttrs = Map.of(
-                "id", "fb123456",
-                "email", "fbuser@facebook.com",
-                "name", "Facebook User"
-        );
-        when(oAuth2User.getAttributes()).thenReturn(fbAttrs);
-        when(userRepo.findByEmail("fbuser@facebook.com")).thenReturn(Optional.empty());
-        when(userRepo.findByAuthProviderAndProviderId(AuthProvider.FACEBOOK, "fb123456"))
-                .thenReturn(Optional.empty());
-        when(userRepo.findByUsername("fbuser_facebook")).thenReturn(Optional.empty());
-        when(userRepo.save(any(User.class))).thenAnswer(invocation -> {
-            User u = invocation.getArgument(0);
-            u.setId(300L);
-            return u;
-        });
+    void loggedInLocalUserCanConnectGoogle() {
+        User local = localUser("alice", "alice@gmail.com");
+        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("alice", null, "ROLE_USER"));
 
-        // Act
-        User result = service.processOAuth2User("facebook", oAuth2User);
+        User linked = service.processOAuth2User("google", google("sub-alice", "alice@gmail.com"));
 
-        // Assert
-        assertThat(result.getEmail()).isEqualTo("fbuser@facebook.com");
-        assertThat(result.getUsername()).isEqualTo("fbuser_facebook");
-        assertThat(result.getAuthProvider()).isEqualTo(AuthProvider.FACEBOOK);
-        assertThat(result.getProviderId()).isEqualTo("fb123456");
+        assertThat(linked.getId()).isEqualTo(local.getId());
+        assertThat(linked.getProviderId()).isEqualTo("sub-alice");
     }
 
     @Test
-    void processOAuth2User_ThrowsWhenEmailMissing() {
-        // Arrange
-        Map<String, Object> noEmail = Map.of(
-                "sub", "123456789",
-                "name", "Test User"
-        );
-        when(oAuth2User.getAttributes()).thenReturn(noEmail);
-
-        // Act & Assert
-        assertThatThrownBy(() -> service.processOAuth2User("google", oAuth2User))
-                .isInstanceOf(IllegalArgumentException.class)
+    void missingEmailIsRejected() {
+        assertThatThrownBy(() -> service.processOAuth2User("google", google("sub-1", null)))
                 .hasMessageContaining("Email not available from google");
     }
 
-    @Test
-    void processOAuth2User_ThrowsWhenEmailEmpty() {
-        // Arrange
-        Map<String, Object> emptyEmail = Map.of(
-                "sub", "123456789",
-                "email", "",
-                "name", "Test User"
-        );
-        when(oAuth2User.getAttributes()).thenReturn(emptyEmail);
+    private void assertRefused(OAuth2User identity) {
+        assertThatThrownBy(() -> service.processOAuth2User("google", identity))
+                .isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+                        e -> assertThat(e.getError().getErrorCode()).isEqualTo("account_exists"));
+    }
 
-        // Act & Assert
-        assertThatThrownBy(() -> service.processOAuth2User("google", oAuth2User))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Email not available from google");
+    private User localUser(String username, String email) {
+        User u = new User();
+        u.setUsername(username);
+        u.setEmail(email);
+        u.setPassword("hash");
+        u.setRoles(Set.of(Role.USER));
+        return users.save(u);
+    }
+
+    private static OAuth2User google(String sub, String email) {
+        Map<String, Object> attributes = new HashMap<>(Map.of("sub", sub, "name", "Test"));
+        attributes.put("email", email);
+        return new DefaultOAuth2User(Set.of(), attributes, "sub");
     }
 }

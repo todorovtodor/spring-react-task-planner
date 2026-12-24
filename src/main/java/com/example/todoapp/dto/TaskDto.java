@@ -1,15 +1,18 @@
 package com.example.todoapp.dto;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import com.example.todoapp.model.Priority;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public class TaskDto {
     private Long id;
 
-    @NotBlank(message = "Заглавието е задължително")
-    @Size(max = 255, message = "Заглавието е до 255 символа")
+    @NotBlank(message = "Title is required")
+    @Size(max = 255, message = "Title must be at most 255 characters")
     private String title;
 
     private boolean completed;
@@ -34,4 +37,16 @@ public class TaskDto {
     public void setTimeZone(String timeZone) { this.timeZone = timeZone; }
     public Priority getPriority() { return priority; }
     public void setPriority(Priority priority) { this.priority = priority; }
+
+    @JsonIgnore
+    @AssertTrue(message = "End time must be after start time")
+    public boolean isTimeRangeValid() {
+        return startTime == null || endTime == null || endTime.isAfter(startTime);
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "Unknown time zone")
+    public boolean isTimeZoneValid() {
+        return timeZone == null || timeZone.isBlank() || ZoneId.getAvailableZoneIds().contains(timeZone);
+    }
 }

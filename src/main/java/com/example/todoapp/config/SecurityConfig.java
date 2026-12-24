@@ -1,7 +1,8 @@
 package com.example.todoapp.config;
 
-import com.example.todoapp.service.CustomOAuth2UserService;
 import com.example.todoapp.service.CustomOidcUserService;
+import com.example.todoapp.service.OAuth2UserService;
+import jakarta.servlet.DispatcherType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,13 +10,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.web.cors.CorsConfiguration;
@@ -34,17 +35,11 @@ public class SecurityConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(SecurityConfig.class);
 
-    private final UserDetailsService userDetailsService;
-    private final CustomOAuth2UserService customOAuth2UserService;
     private final CustomOidcUserService customOidcUserService;
     private final String frontendUrl;
 
-    public SecurityConfig(UserDetailsService userDetailsService,
-                          CustomOAuth2UserService customOAuth2UserService,
-                          CustomOidcUserService customOidcUserService,
+    public SecurityConfig(CustomOidcUserService customOidcUserService,
                           @Value("${app.frontend-url}") String frontendUrl) {
-        this.userDetailsService = userDetailsService;
-        this.customOAuth2UserService = customOAuth2UserService;
         this.customOidcUserService = customOidcUserService;
         this.frontendUrl = frontendUrl;
     }
@@ -57,6 +52,8 @@ public class SecurityConfig {
             // so CSRF tokens are not used. Re-enable CSRF if forms or SameSite=None are ever introduced.
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
+                // the container re-dispatches failed requests to /error; denying that would mask every error as 401/403
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
                 .requestMatchers("/oauth2/**", "/login/**").permitAll()
                 .requestMatchers("/api/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").authenticated()
@@ -72,16 +69,16 @@ public class SecurityConfig {
             .oauth2Login(oauth2 -> oauth2
                 .authorizationEndpoint(authz -> authz.baseUri("/oauth2/authorization"))
                 .redirectionEndpoint(redir -> redir.baseUri("/login/oauth2/code/*"))
-                .userInfoEndpoint(userInfo -> userInfo
-                    .userService(customOAuth2UserService)
-                    .oidcUserService(customOidcUserService)
-                )
+                .userInfoEndpoint(userInfo -> userInfo.oidcUserService(customOidcUserService))
                 // the browser now holds the session cookie; the SPA asks GET /api/auth/me who it is
                 .successHandler((request, response, authentication) ->
                     response.sendRedirect(frontendUrl + "/"))
                 .failureHandler((request, response, exception) -> {
                     logger.warn("OAuth2 login failed: {}", exception.getMessage());
-                    response.sendRedirect(frontendUrl + "/login?error=oauth2_failed");
+                    boolean accountExists = exception instanceof OAuth2AuthenticationException failure
+                            && OAuth2UserService.ACCOUNT_EXISTS.equals(failure.getError().getErrorCode());
+                    response.sendRedirect(frontendUrl + "/login?error="
+                            + (accountExists ? OAuth2UserService.ACCOUNT_EXISTS : "oauth2_failed"));
                 })
             )
             .exceptionHandling(ex -> ex
@@ -95,12 +92,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public AuthenticationManager authManager(HttpSecurity http) throws Exception {
-        AuthenticationManagerBuilder authBuilder = http.getSharedObject(AuthenticationManagerBuilder.class);
-        authBuilder
-                .userDetailsService(userDetailsService)
-                .passwordEncoder(passwordEncoder());
-        return authBuilder.build();
+    public AuthenticationManager authManager(AuthenticationConfiguration configuration) throws Exception {
+        return configuration.getAuthenticationManager();
     }
 
     @Bean

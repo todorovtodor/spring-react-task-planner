@@ -58,7 +58,7 @@ export default function TaskList({ user }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: newTask.title, startTime, endTime, timeZone })
       })
-      if (!res.ok) throw new Error('Failed to create task')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Failed to create task')
       setNewTask({ title: '', startDate: '', startTime: '', endDate: '', endTime: '' })
       setError('')
       fetchTasks()
@@ -83,7 +83,7 @@ export default function TaskList({ user }) {
           completed: !completed 
         }) 
       })
-      if (!res.ok) throw new Error('Failed to toggle task')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Failed to toggle task')
       fetchTasks()
     } catch (err) {
       setError(err.message)
@@ -109,7 +109,7 @@ export default function TaskList({ user }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
       })
-      if (!res.ok) throw new Error('Failed to update task')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Failed to update task')
       setEditingId(null)
       fetchTasks()
     } catch (err) {

@@ -6,6 +6,7 @@ import com.example.todoapp.model.Priority;
 import com.example.todoapp.model.Task;
 import com.example.todoapp.model.User;
 import com.example.todoapp.repository.TaskRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -129,7 +130,7 @@ class TaskServiceTest {
         when(repo.findById(10L)).thenReturn(Optional.of(task));
 
         assertThatThrownBy(() -> service.update(stranger, 10L, dto))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(EntityNotFoundException.class)
                 .hasMessageContaining("Task not found: 10");
         verify(repo, never()).save(any());
     }
@@ -151,6 +152,46 @@ class TaskServiceTest {
 
         onlyCompleted.setTitle("Renamed");
         service.update(owner, 10L, onlyCompleted);
+        verify(calendar).updateEventForTask(owner, task);
+    }
+
+    @Test
+    void updateCreatesTheEventForATaskThatHasNoneYet() {
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+        when(repo.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
+
+        dto.setStartTime(dto.getStartTime().plusMinutes(5));
+        service.update(owner, 10L, dto);
+
+        verify(calendar).createEventForTask(owner, task);
+    }
+
+    @Test
+    void updateRemovesTheEventOfATaskThatLosesItsStartTime() {
+        task.setCalendarEventId("evt");
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+        when(repo.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
+
+        dto.setStartTime(null);
+        dto.setEndTime(null);
+        service.update(owner, 10L, dto);
+
+        verify(calendar).deleteEventForTask(owner, task);
+        assertThat(task.getCalendarEventId()).isNull();
+    }
+
+    @Test
+    void updateChangesTheTimeZoneAndKeepsItWhenTheClientSendsNone() {
+        task.setCalendarEventId("evt");
+        when(repo.findById(10L)).thenReturn(Optional.of(task));
+        when(repo.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
+
+        dto.setTimeZone("Asia/Tokyo");
+        service.update(owner, 10L, dto);
+        dto.setTimeZone(null);
+        service.update(owner, 10L, dto);
+
+        assertThat(task.getTimeZone()).isEqualTo("Asia/Tokyo");
         verify(calendar).updateEventForTask(owner, task);
     }
 
@@ -179,7 +220,7 @@ class TaskServiceTest {
         when(repo.findById(10L)).thenReturn(Optional.of(task));
 
         assertThatThrownBy(() -> service.delete(stranger, 10L))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(EntityNotFoundException.class);
         verify(repo, never()).delete(any());
         verify(calendar, never()).deleteEventForTask(any(), any());
     }

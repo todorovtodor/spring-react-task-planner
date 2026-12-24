@@ -26,26 +26,26 @@ public class TaskAPIController {
         this.userService = userService;
     }
 
-    @Operation(summary = "Извличане на всички задачи на текущия потребител")
+    @Operation(summary = "List the tasks of the current user")
     @GetMapping
     public List<TaskDto> getAll(Principal principal) {
         return taskService.findAllForUser(currentUser(principal));
     }
 
-    @Operation(summary = "Създаване на нова задача")
+    @Operation(summary = "Create a task")
     @PostMapping
     public ResponseEntity<TaskDto> create(@Valid @RequestBody TaskDto dto, Principal principal) {
         TaskDto saved = taskService.create(currentUser(principal), dto);
         return ResponseEntity.created(URI.create("/api/tasks/" + saved.getId())).body(saved);
     }
 
-    @Operation(summary = "Редакция на съществуваща задача")
+    @Operation(summary = "Update a task")
     @PutMapping("/{id}")
     public TaskDto update(@PathVariable Long id, @Valid @RequestBody TaskDto dto, Principal principal) {
         return taskService.update(currentUser(principal), id, dto);
     }
 
-    @Operation(summary = "Изтриване на задача")
+    @Operation(summary = "Delete a task")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id, Principal principal) {
         taskService.delete(currentUser(principal), id);

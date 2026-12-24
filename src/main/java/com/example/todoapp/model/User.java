@@ -39,17 +39,6 @@ public class User {
     @Column(nullable = true)
     private String providerId;
 
-    @Column(nullable = true, length = 2000)
-    @JsonIgnore
-    private String providerAccessToken;
-
-    @Column(nullable = true, length = 2000)
-    @JsonIgnore
-    private String providerRefreshToken;
-
-    @Column(nullable = true)
-    private java.time.Instant providerTokenExpiry;
-
     @Column(nullable = true, updatable = false)
     private LocalDateTime createdDate;
 
@@ -83,15 +72,6 @@ public class User {
 
     public String getProviderId() { return providerId; }
     public void setProviderId(String providerId) { this.providerId = providerId; }
-
-    public String getProviderAccessToken() { return providerAccessToken; }
-    public void setProviderAccessToken(String providerAccessToken) { this.providerAccessToken = providerAccessToken; }
-
-    public String getProviderRefreshToken() { return providerRefreshToken; }
-    public void setProviderRefreshToken(String providerRefreshToken) { this.providerRefreshToken = providerRefreshToken; }
-
-    public java.time.Instant getProviderTokenExpiry() { return providerTokenExpiry; }
-    public void setProviderTokenExpiry(java.time.Instant providerTokenExpiry) { this.providerTokenExpiry = providerTokenExpiry; }
 
     public LocalDateTime getCreatedDate() { return createdDate; }
     public void setCreatedDate(LocalDateTime createdDate) { this.createdDate = createdDate; }
