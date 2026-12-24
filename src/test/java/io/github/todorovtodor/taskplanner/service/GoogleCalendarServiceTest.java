@@ -1,7 +1,6 @@
 package io.github.todorovtodor.taskplanner.service;
 
 import io.github.todorovtodor.taskplanner.model.Task;
-import io.github.todorovtodor.taskplanner.model.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -19,7 +18,6 @@ import org.springframework.web.client.RestClient;
 import java.time.Instant;
 import java.time.LocalDateTime;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
@@ -36,7 +34,6 @@ class GoogleCalendarServiceTest {
     private MockRestServiceServer google;
     private GoogleCalendarService service;
     private OAuth2AuthorizedClient authorizedClient = clientWithToken("token-123");
-    private User user;
     private Task task;
 
     @BeforeEach
@@ -46,90 +43,81 @@ class GoogleCalendarServiceTest {
         OAuth2AuthorizedClientManager tokens = request -> authorizedClient;
         service = new GoogleCalendarService(builder, tokens);
 
-        user = new User();
-        user.setUsername("alice");
         task = new Task();
         task.setTitle("Dentist");
+        task.setCalendarEventId("abc123");
         task.setStartTime(LocalDateTime.of(2030, 1, 1, 10, 0));
         task.setEndTime(LocalDateTime.of(2030, 1, 1, 11, 0));
         task.setTimeZone("Europe/Sofia");
     }
 
     @Test
-    void createSendsTheTaskAndRemembersTheEventId() {
-        google.expect(requestTo(EVENTS)).andExpect(method(HttpMethod.POST))
+    void savingReplacesTheEvent() {
+        google.expect(requestTo(EVENTS + "/abc123")).andExpect(method(HttpMethod.PUT))
                 .andExpect(header("Authorization", "Bearer token-123"))
                 .andExpect(jsonPath("$.summary").value("Dentist"))
                 .andExpect(jsonPath("$.start.dateTime").value("2030-01-01T10:00:00"))
                 .andExpect(jsonPath("$.start.timeZone").value("Europe/Sofia"))
                 .andExpect(jsonPath("$.end.dateTime").value("2030-01-01T11:00:00"))
-                .andRespond(withSuccess("{\"id\":\"event-1\",\"status\":\"confirmed\"}", MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-        service.createEventForTask(user, task);
+        service.saveEvent("alice", task);
 
         google.verify();
-        assertThat(task.getCalendarEventId()).isEqualTo("event-1");
+    }
+
+    /** With an id chosen by us a repeated create can't make a second event. */
+    @Test
+    void savingCreatesAMissingEventUnderTheIdOfTheTask() {
+        google.expect(requestTo(EVENTS + "/abc123")).andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        google.expect(requestTo(EVENTS)).andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer token-123"))
+                .andExpect(jsonPath("$.id").value("abc123"))
+                .andExpect(jsonPath("$.summary").value("Dentist"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        service.saveEvent("alice", task);
+
+        google.verify();
     }
 
     /** Google rejects events without an end. */
     @Test
     void aTaskWithoutEndTimeBecomesAOneHourEvent() {
         task.setEndTime(null);
-        google.expect(requestTo(EVENTS)).andExpect(jsonPath("$.end.dateTime").value("2030-01-01T11:00:00"))
-                .andRespond(withSuccess("{\"id\":\"event-1\"}", MediaType.APPLICATION_JSON));
-
-        service.createEventForTask(user, task);
-
-        google.verify();
-    }
-
-    @Test
-    void updateReplacesTheExistingEvent() {
-        task.setCalendarEventId("event-1");
-        google.expect(requestTo(EVENTS + "/event-1")).andExpect(method(HttpMethod.PUT))
-                .andExpect(header("Authorization", "Bearer token-123"))
-                .andExpect(jsonPath("$.summary").value("Dentist"))
+        google.expect(requestTo(EVENTS + "/abc123")).andExpect(jsonPath("$.end.dateTime").value("2030-01-01T11:00:00"))
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-        service.updateEventForTask(user, task);
+        service.saveEvent("alice", task);
 
         google.verify();
     }
 
     @Test
     void deletingAnEventThatIsAlreadyGoneSucceeds() {
-        task.setCalendarEventId("event-1");
-        google.expect(requestTo(EVENTS + "/event-1")).andExpect(method(HttpMethod.DELETE))
+        google.expect(requestTo(EVENTS + "/abc123")).andExpect(method(HttpMethod.DELETE))
                 .andRespond(withStatus(HttpStatus.GONE));
 
-        service.deleteEventForTask(user, task);
+        service.deleteEvent("alice", "abc123");
 
         google.verify();
     }
 
     @Test
     void otherGoogleErrorsReachTheCaller() {
-        google.expect(requestTo(EVENTS)).andRespond(withServerError());
+        google.expect(requestTo(EVENTS + "/abc123")).andRespond(withServerError());
 
-        assertThatThrownBy(() -> service.createEventForTask(user, task)).isInstanceOf(HttpServerErrorException.class);
+        assertThatThrownBy(() -> service.saveEvent("alice", task)).isInstanceOf(HttpServerErrorException.class);
     }
 
     @Test
     void usersWithoutGoogleLoginAreSkipped() {
         authorizedClient = null;
 
-        service.createEventForTask(user, task);
-
-        assertThat(task.getCalendarEventId()).isNull();
-    }
-
-    @Test
-    void tasksWithoutStartTimeAreSkipped() {
-        task.setStartTime(null);
-
-        service.createEventForTask(user, task);
-
-        assertThat(task.getCalendarEventId()).isNull();
+        // the mock server fails on any request
+        service.saveEvent("alice", task);
+        service.deleteEvent("alice", "abc123");
     }
 
     private static OAuth2AuthorizedClient clientWithToken(String token) {

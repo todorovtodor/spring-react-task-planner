@@ -49,6 +49,7 @@ src/main/java/io/github/todorovtodor/taskplanner
 ├── service/
 │   ├── UserService.java                        registration, lookups, password changes
 │   ├── TaskService.java                        user-scoped task operations + calendar sync
+│   ├── CalendarOutbox.java                     changed events waiting for Google, sync job with retries
 │   ├── GoogleCalendarService.java              Calendar API calls
 │   ├── ReminderService.java                    reminder e-mails
 │   ├── MyUserDetailsService.java               Spring Security user loading (username or e-mail)
@@ -97,7 +98,17 @@ A non-empty database without a Flyway history is baselined at version 1 and cont
 | priority | VARCHAR(255) | `LOW` / `MEDIUM` / `HIGH` |
 | start_time, end_time | TIMESTAMP | local date-time |
 | time_zone | VARCHAR(255) | IANA zone, e.g. `Europe/Sofia` |
-| calendar_event_id | VARCHAR(255) | id of the mirrored Google Calendar event |
+| calendar_event_id | VARCHAR(255) | id of the mirrored Google Calendar event, chosen by the app; indexed |
+
+**`calendar_outbox`**: events that Google does not know the latest state of yet.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| event_id | VARCHAR(255) | PK, so there is one entry per event |
+| user_id | BIGINT | FK → users, not null, `ON DELETE CASCADE` |
+| version | BIGINT | raised by every change; a sync deletes the entry only if it is unchanged |
+| attempts | INT | reset by every change; no more attempts after 10 |
+| next_attempt_at | TIMESTAMPTZ | set when the entry is claimed: 1, 2, 4... minutes later |
 
 **`oauth2_authorized_client`**: Spring Security's token table. Primary key (`client_registration_id`, `principal_name`); `principal_name` references `users.username` with `ON UPDATE CASCADE ON DELETE CASCADE`. It holds the access token (type, value, issued and expiry time, scopes), the refresh token (value, issued time) and `created_at`.
 
@@ -122,8 +133,9 @@ Regression tests: `src/test/java/io/github/todorovtodor/taskplanner/api/TaskApiS
 ## Services
 
 - **UserService** - registers users (unique username and e-mail, the latter ignoring case, BCrypt, welcome e-mail), password verification/updates, `getByUsername` for the current session user.
-- **TaskService** - the only place that touches tasks for controllers: `findAllForUser`, `create`, `update`, `delete`, all scoped to a user. An update also changes the time zone, creates the calendar event if there is none yet and removes it when the start time is cleared. Calendar sync is best effort (failures are logged, never fail the request).
-- **GoogleCalendarService** - create/update/delete events on the primary calendar through `RestClient` (2 s connect, 5 s read timeout); the token comes from `OAuth2AuthorizedClientManager`, which refreshes it when expired.
+- **TaskService** - the only place that touches tasks for controllers: `findAllForUser`, `create`, `update`, `delete`, all scoped to a user. An update also changes the time zone, creates the calendar event if there is none yet and removes it when the start time is cleared. A change that matters to the calendar adds an entry to the outbox in the same transaction.
+- **CalendarOutbox** - transactional outbox (see [README.md](README.md#reliable-calendar-sync)). Every 5 seconds (`app.calendar-sync-interval`) it sends the due events: the current state of the task, or a delete if no task has that event id any more. Failures are logged and repeated.
+- **GoogleCalendarService** - saves (`PUT`, or `POST` if the event does not exist yet) and deletes events on the primary calendar through `RestClient` (2 s connect, 5 s read timeout); the token comes from `OAuth2AuthorizedClientManager`, which refreshes it when expired.
 - **ReminderService** - cron `0 0 * * * *` (hourly): picks each open task during the 19:00 hour of the evening before, by the clock of the task's own time zone (UTC if unusable), and sends one e-mail per user per run.
 - **OAuth2UserService / CustomOidcUserService** - turn a Google identity into a local `User` (see [account linking](AUTHENTICATION.md#account-linking)) and expose the local username as the principal name.
 
@@ -156,10 +168,11 @@ mvn test -Dtest=TaskApiSecurityTest   # one class
 | `service/GoogleTokenStorageTest` | integration | refreshing and storing an expired token, tokens following a username change |
 | `service/OAuth2UserServiceTest` | integration | account creation and linking rules |
 | `service/ReminderServiceTest` | integration | reminder time per time zone, grouping, mail failures |
-| `service/TaskServiceTest` | unit | ownership checks, defaults, calendar sync rules, calendar failures |
+| `service/TaskServiceTest` | unit | ownership checks, defaults, calendar sync rules |
+| `service/CalendarOutboxTest` | integration | rollback, retry, giving up, collapsed changes, a change during the call, deleted tasks |
 | `service/UserServiceTest` | unit | registration |
 | `service/MyUserdetailsServiceTest` | unit | Spring Security user loading |
-| `service/GoogleCalendarServiceTest` | unit | create/update/delete requests, event id saved, skipped users and tasks |
+| `service/GoogleCalendarServiceTest` | unit | save/delete requests, missing and deleted events, skipped users |
 
 Integration tests use the `test` profile (`src/test/resources/application-test.properties`): a real PostgreSQL started by Testcontainers (Docker needed) and dummy OAuth credentials. Without Docker, set `TEST_DB_URL`, `TEST_DB_USERNAME` and `TEST_DB_PASSWORD` to an empty throwaway database; the tests delete all its rows.
 

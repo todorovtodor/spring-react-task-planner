@@ -21,6 +21,7 @@ package "Backend (Spring Boot, :8080)" {
   package "Service" {
     [UserService] as UserS
     [TaskService] as TaskS
+    [CalendarOutbox\n(every 5 s)] as Outbox
     [GoogleCalendarService] as CalS
     [ReminderService\n(hourly)] as RemS
     [Google login services\n(CustomOidcUserService,\nOAuth2UserService)] as OAuthS
@@ -48,7 +49,10 @@ SetC --> UserR
 TaskC --> TaskS
 TaskC --> UserS : caller from session
 TaskS --> TaskR
-TaskS --> CalS : best-effort sync
+TaskS --> Outbox : changed event\n(same transaction)
+Outbox --> DB : calendar_outbox
+Outbox --> TaskR
+Outbox --> CalS : sync with retries
 OAuthS --> UserR
 UserS --> UserR
 UserS --> Smtp : welcome e-mail

@@ -18,7 +18,7 @@ A full-stack task manager: a **Spring Boot 4 REST API** with session-based secur
 - Register / log in with e-mail + password (BCrypt) or **Sign in with Google**
 - Create, edit, complete and delete tasks with start/end time and time zone
 - Every day is drawn as a **24-hour strip**: tasks are blocks in the colour of their priority, overlapping tasks get their own lanes, a line marks the current time
-- Tasks with a start time are **synced to the user's Google Calendar** (create, update, delete) once Google is connected
+- Tasks with a start time are **synced to the user's Google Calendar** (create, update, delete) once Google is connected; when Google is unreachable, the sync is repeated later
 - **E-mail reminder** at 19:00 the evening before, in the task's own time zone; welcome e-mail on registration
 - Profile page (username, e-mail, change password, connect Google Calendar), light/dark theme
 - Interactive API docs (Swagger UI) for logged-in users
@@ -40,17 +40,32 @@ A full-stack task manager: a **Spring Boot 4 REST API** with session-based secur
 flowchart LR
     Browser["React SPA<br/>(nginx or Vite, :5173)"] -- "/api, /oauth2, /login/oauth2 (proxy)" --> API
     subgraph Backend ["Spring Boot (:8080)"]
-        API["Controllers<br/>Auth / Task / Settings"] --> Services["Services<br/>User / Task / Reminder / GoogleCalendar"]
+        API["Controllers<br/>Auth / Task / Settings"] --> Services["Services<br/>User / Task / Reminder"]
+        Outbox["CalendarOutbox<br/>(every 5 s)"]
         Services --> Repos["JPA repositories"]
     end
     Repos --> DB[("PostgreSQL")]
     Services -- "OAuth2 tokens" --> DB
-    Services -- "events" --> GCal["Google Calendar API"]
+    Services -- "changed events<br/>(same transaction)" --> DB
+    DB -- "due entries" --> Outbox
+    Outbox -- "events, with retries" --> GCal["Google Calendar API"]
     Browser -- "OAuth2 login" --> Google["Google accounts"]
     Services -- "reminders" --> SMTP["SMTP"]
 ```
 
 Layers: **controller** (HTTP, validation, DTOs) → **service** (business rules, ownership checks, calendar sync) → **repository** (Spring Data JPA). More detail in [BACKEND_DOCUMENTATION.md](BACKEND_DOCUMENTATION.md); diagrams as PlantUML: [architecture.puml](architecture.puml), [usecase.puml](usecase.puml), [er.puml](er.puml).
+
+## Reliable calendar sync
+
+Saving a task and calling Google are two systems without a common transaction. Calling Google inside the request makes the user wait for it, and loses the change when the call fails or the app stops in between. So the app uses a **transactional outbox**:
+
+1. `TaskService` saves the task and an entry in `calendar_outbox` in **one database transaction**. The request ends here.
+2. A job claims due entries (`FOR UPDATE SKIP LOCKED`) and calls Google with no transaction or lock open. Claiming already schedules the next attempt, so a crash in the middle of a call needs no clean-up.
+3. After a successful call the entry is deleted. After a failure it is repeated with a growing delay, up to 10 attempts over about 8.5 hours.
+
+Delivery is *at least once*, so the calls are safe to repeat: the app chooses the event id itself (a repeated create can't make a second event), and an entry means "bring this event in line with the task", not "apply this change". A task edited during the call raises the entry's version, which keeps the entry for another round.
+
+Kafka or RabbitMQ would add a server to run without solving this problem: writing to the database and to a broker needs an outbox as well. Code: [CalendarOutbox](src/main/java/io/github/todorovtodor/taskplanner/service/CalendarOutbox.java), tests: [CalendarOutboxTest](src/test/java/io/github/todorovtodor/taskplanner/service/CalendarOutboxTest.java).
 
 ## Security design
 
@@ -151,7 +166,7 @@ The frontend's date and day-strip logic has its own tests: `npm test` in `fronte
 src/main/java/io/github/todorovtodor/taskplanner
 ├── config/       SecurityConfig, OAuth2ClientConfig, OpenAPIConfig
 ├── controller/   AuthApiController, TaskAPIController, SettingsController, ApiExceptionHandler
-├── service/      UserService, TaskService, GoogleCalendarService, ReminderService, Google login services
+├── service/      UserService, TaskService, CalendarOutbox, GoogleCalendarService, ReminderService, Google login services
 ├── repository/   UserRepository, TaskRepository
 ├── model/        User, Task, enums (Role, Priority, Theme, AuthProvider)
 ├── dto/          request/response objects
@@ -175,5 +190,6 @@ docker-compose.yml, Dockerfile
 - No rate limiting on `/api/auth/login`.
 - Local e-mail addresses are not verified.
 - The `ADMIN` role exists but has no admin features (see [usecase.puml](usecase.puml)).
-- Google Calendar calls run synchronously inside the request; a failed call is only logged and is not retried until the task's title or time is edited.
+- Tasks saved before Google was connected reach the calendar only after their next edit. The same goes for a change that failed 10 times.
+- With several backend instances, two quick changes of one task could reach Google in the wrong order.
 - Reminders assume a single backend instance and are skipped if the application is down at that hour.

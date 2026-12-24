@@ -33,6 +33,15 @@ entity "task" as task {
   calendar_event_id : VARCHAR(255)
 }
 
+entity "calendar_outbox" as outbox {
+  * event_id : VARCHAR(255) <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * version : BIGINT
+  * attempts : INT
+  * next_attempt_at : TIMESTAMPTZ
+}
+
 entity "oauth2_authorized_client" as client {
   * client_registration_id : VARCHAR(100) <<PK>>
   * principal_name : VARCHAR(255) <<PK, FK users.username>>
@@ -49,5 +58,6 @@ entity "oauth2_authorized_client" as client {
 
 users ||--o{ roles : has
 users ||--o{ task : owns
+users ||--o{ outbox : has unsent events
 users ||--o{ client : has tokens
 @enduml

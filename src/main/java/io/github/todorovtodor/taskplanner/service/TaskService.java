@@ -7,32 +7,30 @@ import io.github.todorovtodor.taskplanner.model.Task;
 import io.github.todorovtodor.taskplanner.model.User;
 import io.github.todorovtodor.taskplanner.repository.TaskRepository;
 import jakarta.persistence.EntityNotFoundException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Task operations, always scoped to the owning user. A task that belongs to somebody else is
  * reported as "not found" so its existence is not leaked.
- * Google Calendar sync is best effort: a calendar failure never blocks the task operation.
+ * Google is not called here: {@link CalendarOutbox} notes the changed events and syncs them afterwards.
  */
 @Service
 public class TaskService {
-    private static final Logger logger = LoggerFactory.getLogger(TaskService.class);
 
     private final TaskRepository repo;
     private final TaskMapper mapper;
-    private final GoogleCalendarService calendarService;
+    private final CalendarOutbox calendar;
 
-    public TaskService(TaskRepository repo, TaskMapper mapper, GoogleCalendarService calendarService) {
+    public TaskService(TaskRepository repo, TaskMapper mapper, CalendarOutbox calendar) {
         this.repo = repo;
         this.mapper = mapper;
-        this.calendarService = calendarService;
+        this.calendar = calendar;
     }
 
     @Transactional(readOnly = true)
@@ -52,9 +50,8 @@ public class TaskService {
         if (task.getTimeZone() == null || task.getTimeZone().isBlank()) {
             task.setTimeZone("UTC");
         }
-        Task saved = repo.save(task);
-        syncCalendar("create", () -> calendarService.createEventForTask(user, saved));
-        return mapper.toDto(saved);
+        syncCalendar(user, task);
+        return mapper.toDto(repo.save(task));
     }
 
     @Transactional
@@ -76,18 +73,18 @@ public class TaskService {
         if (dto.getPriority() != null) {
             existing.setPriority(dto.getPriority());
         }
-        Task saved = repo.save(existing);
-
         if (calendarRelevantChange) {
-            syncCalendar("update", () -> updateCalendar(user, saved));
+            syncCalendar(user, existing);
         }
-        return mapper.toDto(saved);
+        return mapper.toDto(repo.save(existing));
     }
 
     @Transactional
     public void delete(User user, Long id) {
         Task existing = findOwned(user, id);
-        syncCalendar("delete", () -> calendarService.deleteEventForTask(user, existing));
+        if (existing.getCalendarEventId() != null) {
+            calendar.enqueue(user, existing.getCalendarEventId());
+        }
         repo.delete(existing);
     }
 
@@ -97,22 +94,16 @@ public class TaskService {
                 .orElseThrow(() -> new EntityNotFoundException("Task not found: " + id));
     }
 
-    private void updateCalendar(User user, Task task) {
-        if (task.getCalendarEventId() == null) {
-            calendarService.createEventForTask(user, task);
-        } else if (task.getStartTime() == null) {
-            calendarService.deleteEventForTask(user, task);
-            task.setCalendarEventId(null);
-        } else {
-            calendarService.updateEventForTask(user, task);
+    /** Only tasks with a start time have an event. We choose its id, so a repeated create can't make a second one. */
+    private void syncCalendar(User user, Task task) {
+        if (task.getCalendarEventId() == null && task.getStartTime() != null) {
+            task.setCalendarEventId(UUID.randomUUID().toString().replace("-", ""));
         }
-    }
-
-    private void syncCalendar(String action, Runnable call) {
-        try {
-            call.run();
-        } catch (Exception e) {
-            logger.warn("Google Calendar {} failed: {}", action, e.getMessage());
+        if (task.getCalendarEventId() != null) {
+            calendar.enqueue(user, task.getCalendarEventId());
+        }
+        if (task.getStartTime() == null) {
+            task.setCalendarEventId(null);
         }
     }
 }

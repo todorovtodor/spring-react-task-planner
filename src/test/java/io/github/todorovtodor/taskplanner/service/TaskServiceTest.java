@@ -22,7 +22,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,7 +31,7 @@ class TaskServiceTest {
 
     @Mock private TaskRepository repo;
     @Mock private TaskMapper mapper;
-    @Mock private GoogleCalendarService calendar;
+    @Mock private CalendarOutbox calendar;
 
     private TaskService service;
     private User owner;
@@ -81,6 +80,7 @@ class TaskServiceTest {
     void createAssignsOwnerDefaultsTimeZoneAndSyncsCalendar() {
         Task entity = new Task();
         entity.setPriority(null); // what the mapper produces when the client omits it
+        entity.setStartTime(dto.getStartTime());
         when(mapper.toEntity(dto)).thenReturn(entity);
         when(repo.save(entity)).thenReturn(entity);
         when(mapper.toDto(entity)).thenReturn(dto);
@@ -90,19 +90,21 @@ class TaskServiceTest {
         assertThat(entity.getUser()).isSameAs(owner);
         assertThat(entity.getTimeZone()).isEqualTo("UTC");
         assertThat(entity.getPriority()).isEqualTo(Priority.MEDIUM);
-        verify(calendar).createEventForTask(owner, entity);
+        // Google accepts ids of 5-1024 characters from 0-9 and a-v
+        assertThat(entity.getCalendarEventId()).matches("[0-9a-v]{5,1024}");
+        verify(calendar).enqueue(owner, entity.getCalendarEventId());
     }
 
     @Test
-    void createSucceedsEvenIfCalendarFails() {
+    void aTaskWithoutStartTimeGetsNoCalendarEvent() {
         Task entity = new Task();
-        entity.setPriority(null); // what the mapper produces when the client omits it
         when(mapper.toEntity(dto)).thenReturn(entity);
         when(repo.save(entity)).thenReturn(entity);
-        when(mapper.toDto(entity)).thenReturn(dto);
-        doThrow(new IllegalStateException("google down")).when(calendar).createEventForTask(owner, entity);
 
-        assertThat(service.create(owner, dto)).isEqualTo(dto);
+        service.create(owner, dto);
+
+        assertThat(entity.getCalendarEventId()).isNull();
+        verify(calendar, never()).enqueue(any(), any());
     }
 
     @Test
@@ -148,11 +150,11 @@ class TaskServiceTest {
         onlyCompleted.setEndTime(task.getEndTime());
         onlyCompleted.setCompleted(true);
         service.update(owner, 10L, onlyCompleted);
-        verify(calendar, never()).updateEventForTask(any(), any());
+        verify(calendar, never()).enqueue(any(), any());
 
         onlyCompleted.setTitle("Renamed");
         service.update(owner, 10L, onlyCompleted);
-        verify(calendar).updateEventForTask(owner, task);
+        verify(calendar).enqueue(owner, "evt");
     }
 
     @Test
@@ -163,7 +165,8 @@ class TaskServiceTest {
         dto.setStartTime(dto.getStartTime().plusMinutes(5));
         service.update(owner, 10L, dto);
 
-        verify(calendar).createEventForTask(owner, task);
+        assertThat(task.getCalendarEventId()).isNotNull();
+        verify(calendar).enqueue(owner, task.getCalendarEventId());
     }
 
     @Test
@@ -176,7 +179,7 @@ class TaskServiceTest {
         dto.setEndTime(null);
         service.update(owner, 10L, dto);
 
-        verify(calendar).deleteEventForTask(owner, task);
+        verify(calendar).enqueue(owner, "evt");
         assertThat(task.getCalendarEventId()).isNull();
     }
 
@@ -192,26 +195,17 @@ class TaskServiceTest {
         service.update(owner, 10L, dto);
 
         assertThat(task.getTimeZone()).isEqualTo("Asia/Tokyo");
-        verify(calendar).updateEventForTask(owner, task);
+        verify(calendar).enqueue(owner, "evt");
     }
 
     @Test
     void deleteRemovesOwnedTaskAndItsCalendarEvent() {
+        task.setCalendarEventId("evt");
         when(repo.findById(10L)).thenReturn(Optional.of(task));
 
         service.delete(owner, 10L);
 
-        verify(calendar).deleteEventForTask(owner, task);
-        verify(repo).delete(task);
-    }
-
-    @Test
-    void deleteStillRemovesTaskWhenCalendarFails() {
-        when(repo.findById(10L)).thenReturn(Optional.of(task));
-        doThrow(new IllegalStateException("token expired")).when(calendar).deleteEventForTask(owner, task);
-
-        service.delete(owner, 10L);
-
+        verify(calendar).enqueue(owner, "evt");
         verify(repo).delete(task);
     }
 
@@ -222,6 +216,6 @@ class TaskServiceTest {
         assertThatThrownBy(() -> service.delete(stranger, 10L))
                 .isInstanceOf(EntityNotFoundException.class);
         verify(repo, never()).delete(any());
-        verify(calendar, never()).deleteEventForTask(any(), any());
+        verify(calendar, never()).enqueue(any(), any());
     }
 }

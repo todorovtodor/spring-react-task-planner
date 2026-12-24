@@ -1,7 +1,6 @@
 package io.github.todorovtodor.taskplanner.service;
 
 import io.github.todorovtodor.taskplanner.model.Task;
-import io.github.todorovtodor.taskplanner.model.User;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
@@ -20,7 +19,7 @@ import java.util.Optional;
 
 /**
  * Mirrors tasks as events in the user's primary Google Calendar. Users without a Google login are skipped.
- * Failures are thrown to the caller, which decides whether they matter.
+ * Failures are thrown to the caller, {@link CalendarOutbox}, which repeats the call later.
  */
 @Service
 public class GoogleCalendarService {
@@ -35,39 +34,23 @@ public class GoogleCalendarService {
         this.authorizedClients = authorizedClients;
     }
 
-    /** Creates the event and remembers its id on the task. */
-    public void createEventForTask(User user, Task task) {
-        if (task.getStartTime() == null) return;
-        accessToken(user).ifPresent(token -> {
-            CreatedEvent created = restClient.post().uri(EVENTS_URL)
-                    .headers(h -> h.setBearerAuth(token))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(eventBody(task))
-                    .retrieve()
-                    .body(CreatedEvent.class);
-            if (created != null) {
-                task.setCalendarEventId(created.id());
+    /** Replaces the event of this task, or creates it when Google does not have it yet. */
+    public void saveEvent(String username, Task task) {
+        accessToken(username).ifPresent(token -> {
+            Map<String, Object> event = eventBody(task);
+            try {
+                send(HttpMethod.PUT, token, event, EVENTS_URL + "/{id}", task.getCalendarEventId());
+            } catch (HttpClientErrorException.NotFound notCreatedYet) {
+                send(HttpMethod.POST, token, event, EVENTS_URL);
             }
         });
     }
 
-    public void updateEventForTask(User user, Task task) {
-        if (task.getCalendarEventId() == null || task.getStartTime() == null) return;
-        accessToken(user).ifPresent(token ->
-                restClient.put().uri(EVENTS_URL + "/{id}", task.getCalendarEventId())
-                        .headers(h -> h.setBearerAuth(token))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(eventBody(task))
-                        .retrieve()
-                        .toBodilessEntity());
-    }
-
     /** An event that is already gone counts as deleted. */
-    public void deleteEventForTask(User user, Task task) {
-        if (task.getCalendarEventId() == null) return;
-        accessToken(user).ifPresent(token -> {
+    public void deleteEvent(String username, String eventId) {
+        accessToken(username).ifPresent(token -> {
             try {
-                restClient.method(HttpMethod.DELETE).uri(EVENTS_URL + "/{id}", task.getCalendarEventId())
+                restClient.delete().uri(EVENTS_URL + "/{id}", eventId)
                         .headers(h -> h.setBearerAuth(token))
                         .retrieve()
                         .toBodilessEntity();
@@ -77,15 +60,26 @@ public class GoogleCalendarService {
         });
     }
 
+    private void send(HttpMethod method, String token, Map<String, Object> event, String url, Object... urlVariables) {
+        restClient.method(method).uri(url, urlVariables)
+                .headers(h -> h.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(event)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
     /** The stored token of this user; Spring refreshes it first when it has expired. */
-    private Optional<String> accessToken(User user) {
+    private Optional<String> accessToken(String username) {
         OAuth2AuthorizedClient client = authorizedClients.authorize(
-                OAuth2AuthorizeRequest.withClientRegistrationId("google").principal(user.getUsername()).build());
+                OAuth2AuthorizeRequest.withClientRegistrationId("google").principal(username).build());
         return Optional.ofNullable(client).map(c -> c.getAccessToken().getTokenValue());
     }
 
     private static Map<String, Object> eventBody(Task task) {
         Map<String, Object> body = new HashMap<>();
+        body.put("id", task.getCalendarEventId());
+        body.put("status", "confirmed"); // brings back an event that was deleted in Google
         body.put("summary", task.getTitle());
         body.put("reminders", Map.of(
                 "useDefault", false,
@@ -101,6 +95,4 @@ public class GoogleCalendarService {
     private static Map<String, String> eventTime(LocalDateTime time, String zone) {
         return Map.of("dateTime", time.format(DateTimeFormatter.ISO_DATE_TIME), "timeZone", zone);
     }
-
-    private record CreatedEvent(String id) {}
 }
