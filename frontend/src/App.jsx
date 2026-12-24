@@ -8,10 +8,12 @@ import Settings from './pages/Settings'
 import Navigation from './components/Navigation'
 import './App.css'
 
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
+
 function AppContent() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light')
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || (systemDark.matches ? 'dark' : 'light'))
 
   useEffect(() => {
     checkAuth()
@@ -20,6 +22,13 @@ function AppContent() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
+
+  // Until the user picks a theme, follow the system.
+  useEffect(() => {
+    const follow = e => { if (!localStorage.getItem('theme')) setTheme(e.matches ? 'dark' : 'light') }
+    systemDark.addEventListener('change', follow)
+    return () => systemDark.removeEventListener('change', follow)
+  }, [])
 
   // The server session (JSESSIONID cookie) is the only source of truth for "who is logged in".
   async function checkAuth() {
@@ -43,29 +52,28 @@ function AppContent() {
     }
   }
 
-  function toggleTheme() {
-    const newTheme = theme === 'light' ? 'dark' : 'light'
+  function chooseTheme(newTheme) {
     setTheme(newTheme)
     localStorage.setItem('theme', newTheme)
   }
 
   if (loading) {
-    return <div className="loading">Loading...</div>
+    return <p className="loading" role="status">Loading...</p>
   }
 
   return (
-    <div className={`app theme-${theme}`}>
-      {user && <Navigation user={user} onLogout={handleLogout} onThemeToggle={toggleTheme} theme={theme} />}
-      <main className="main-content">
+    <>
+      {user && <Navigation user={user} onLogout={handleLogout} theme={theme} onThemeChange={chooseTheme} />}
+      <main className="page">
         <Routes>
           <Route path="/login" element={user ? <Navigate to="/" /> : <Login onLoginSuccess={checkAuth} />} />
           <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
-          <Route path="/" element={user ? <TaskList user={user} /> : <Navigate to="/login" />} />
-          <Route path="/profile" element={user ? <Profile user={user} onUserUpdate={checkAuth} /> : <Navigate to="/login" />} />
-          <Route path="/settings" element={user ? <Settings onThemeChange={toggleTheme} theme={theme} /> : <Navigate to="/login" />} />
+          <Route path="/" element={user ? <TaskList /> : <Navigate to="/login" />} />
+          <Route path="/profile" element={user ? <Profile onUserUpdate={checkAuth} /> : <Navigate to="/login" />} />
+          <Route path="/settings" element={user ? <Settings theme={theme} onThemeChange={chooseTheme} /> : <Navigate to="/login" />} />
         </Routes>
       </main>
-    </div>
+    </>
   )
 }
 

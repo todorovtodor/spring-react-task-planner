@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
+import AuthLayout from '../components/AuthLayout'
 
 const GOOGLE_ERRORS = {
   oauth2_failed: 'Google sign-in failed. Please try again.',
@@ -29,7 +30,7 @@ export default function Login({ onLoginSuccess }) {
       })
 
       if (!res.ok) {
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
         throw new Error(data.message || 'Login failed')
       }
 
@@ -48,45 +49,23 @@ export default function Login({ onLoginSuccess }) {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <h1>Login</h1>
-        {error && <div className="error">{error}</div>}
-        
-        <form onSubmit={handleSubmit} className="auth-form">
-          <div className="form-group">
-            <label>Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label>Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          <button type="submit" disabled={loading} className="btn btn-primary">
-            {loading ? 'Logging in...' : 'Login'}
-          </button>
-        </form>
-
-        <div className="divider">OR</div>
-
-        <button type="button" onClick={handleGoogleLogin} className="btn btn-google">
-          Sign in with Google
+    <AuthLayout title="Log in">
+      <form onSubmit={handleSubmit} className="stack">
+        <label>
+          Email
+          <input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
+        </label>
+        <label>
+          Password
+          <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" disabled={loading} className="btn primary">
+          {loading ? 'Logging in...' : 'Log in'}
         </button>
-
-        <p className="auth-link">
-          Don't have an account? <Link to="/register">Register</Link>
-        </p>
-      </div>
-    </div>
+        <button type="button" onClick={handleGoogleLogin} className="btn">Sign in with Google</button>
+      </form>
+      <p>Don't have an account? <Link to="/register">Register</Link></p>
+    </AuthLayout>
   )
 }

@@ -1,4 +1,4 @@
-# TodoApp API Documentation
+# Task Planner API Documentation
 
 Base URL (development): `http://localhost:8080`. The frontend on `http://localhost:5173` (Vite dev server, or nginx under Docker Compose) proxies `/api`, `/oauth2` and `/login/oauth2` to it, so the browser uses a single origin.
 
@@ -112,17 +112,16 @@ For `PUT`/`DELETE` on a task that is not yours the answer is `404`.
 
 ## Google Calendar sync
 
-`TaskService` calls `GoogleCalendarService` after each change:
+Task requests never wait for Google. A change is saved together with an outbox entry, and a job sends it within seconds:
 
-| Task operation | Calendar call |
-|----------------|---------------|
-| create (with `startTime`) | `POST /calendar/v3/calendars/primary/events`, the returned event id is saved on the task |
-| update of title, times or time zone | `PUT .../events/{eventId}`; `POST` if the task has no event yet; `DELETE` if `startTime` was cleared |
-| delete | `DELETE .../events/{eventId}` (an event that is already gone counts as deleted) |
+| State of the task | Calendar call |
+|-------------------|---------------|
+| has a `startTime` | `PUT /calendar/v3/calendars/primary/events/{eventId}`; if Google answers `404`, `POST .../events` with the same id |
+| deleted, or `startTime` cleared | `DELETE .../events/{eventId}` (an event that is already gone counts as deleted) |
 
-Each event carries the task's time zone and a 30-minute pop-up reminder. The access token comes from `OAuth2AuthorizedClientManager`, which refreshes an expired token and stores the new one.
+Only changes of the title, times or time zone are sent. Each event carries the task's time zone and a 30-minute pop-up reminder. The access token comes from `OAuth2AuthorizedClientManager`, which refreshes an expired token and stores the new one.
 
-Sync is **best effort**: users without a stored Google token are skipped, and a calendar failure is logged but never fails the task request.
+Users without a stored Google token are skipped. A failed call is repeated after 1, 2, 4... minutes, 10 attempts in all; after that the task is sent again when it is next edited. See [Reliable calendar sync](README.md#reliable-calendar-sync).
 
 ## Data model
 
